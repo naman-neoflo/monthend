@@ -36,6 +36,10 @@ export function DashboardScreen() {
   const dueToday = views.filter((v) => v.due === asOf).toSorted((a, b) => Number(a.status === 'complete') - Number(b.status === 'complete') || a.task.sortOrder - b.task.sortOrder);
   const mine = user ? myTasks(views, user.id, asOf) : [];
   const open = (ref: string) => void navigate(pathTo(paths.task, { ref }));
+  const checklist = (query: Record<string, string> = {}) => {
+    const q = new URLSearchParams(query).toString();
+    void navigate(q ? `${paths.checklist}?${q}` : paths.checklist);
+  };
 
   return (
     <Screen
@@ -55,33 +59,34 @@ export function DashboardScreen() {
     >
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
-          <Kpi label="Steps complete" value={pctLabel(totals.pct)} detail={`${totals.complete + totals.na} of ${totals.steps} (incl. ${totals.na} N/A)`}>
+          <Kpi label="Steps complete" onClick={() => checklist()} value={pctLabel(totals.pct)} detail={`${totals.complete + totals.na} of ${totals.steps} (incl. ${totals.na} N/A)`}>
             <Box sx={{ mt: 1.5 }}>
               <LinearProgress variant="determinate" value={totals.pct * 100} />
             </Box>
           </Kpi>
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
-          <Kpi label="Tasks complete" value={totals.tasksComplete} of={`/ ${totals.tasks}`} detail={`${totals.tasksInProgress} in progress · ${totals.tasksNotStarted} not started`} />
+          <Kpi label="Tasks complete" onClick={() => checklist({ status: 'complete' })} value={totals.tasksComplete} of={`/ ${totals.tasks}`} detail={`${totals.tasksInProgress} in progress · ${totals.tasksNotStarted} not started`} />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
           <Kpi
             label="Overdue steps"
+            onClick={() => checklist({ overdue: '1' })}
             value={totals.overdue}
             tone={totals.overdue > 0 ? 'warning' : 'success'}
             detail={totals.overdue === 0 ? 'Nothing past due' : `${overduePhases.length === 1 ? `All in Phase ${overduePhases[0] ?? ''}` : `${overduePhases.length} phases`} · due ${overdueDays.join(', ')}`}
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
-          <Kpi label="Accounts reconciled" value={reconciled} of={`/ ${period.recs.length}`} detail={`${differences} with difference${differences === 1 ? '' : 's'}`} />
+          <Kpi label="Accounts reconciled" onClick={() => void navigate(differences > 0 ? `${paths.reconciliations}?status=difference` : paths.reconciliations)} value={reconciled} of={`/ ${period.recs.length}`} detail={`${differences} with difference${differences === 1 ? '' : 's'}`} />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
-          <Kpi label="Target close (D+5)" value={formatShort(target)} detail={`${left} working day${left === 1 ? '' : 's'} left · today is ${dayLabel(closeDay)}`} />
+          <Kpi label="Target close (D+5)" onClick={() => void navigate(paths.setup)} value={formatShort(target)} detail={`${left} working day${left === 1 ? '' : 's'} left · today is ${dayLabel(closeDay)}`} />
         </Grid>
       </Grid>
 
       <Panel title="Close timeline" action={<Typography variant="body2" color="text.secondary">Working days from month-end · weekends and holidays skipped</Typography>}>
-        <CloseTimeline monthEnd={period.monthEnd} holidays={state.holidays} asOf={asOf} views={views} />
+        <CloseTimeline monthEnd={period.monthEnd} holidays={state.holidays} asOf={asOf} views={views} onDay={(date) => checklist({ due: date })} />
       </Panel>
 
       <Grid container spacing={2}>
@@ -95,7 +100,11 @@ export function DashboardScreen() {
             }
             flush
           >
-            <PhaseProgressTable phases={state.phases} views={views} />
+            <PhaseProgressTable
+              phases={state.phases}
+              views={views}
+              onOpen={(phase, overdueOnly) => checklist({ ...(phase === null ? {} : { phase: String(phase) }), ...(overdueOnly ? { overdue: '1' } : {}) })}
+            />
           </Panel>
         </Grid>
         <Grid size={{ xs: 12, lg: 4 }}>

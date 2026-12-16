@@ -23,13 +23,15 @@ interface CloseTimelineProps {
   holidays: readonly Holiday[];
   asOf: string;
   views: readonly TaskView[];
+  /** Opens the tasks due on that date. */
+  onDay: (date: string) => void;
 }
 
 /**
  * D-5 to D+6 with month-end between. A day is green once everything due
  * on it is done, orange while something due on it is overdue, blue today.
  */
-export function CloseTimeline({ monthEnd, holidays, asOf, views }: CloseTimelineProps) {
+export function CloseTimeline({ monthEnd, holidays, asOf, views, onDay }: CloseTimelineProps) {
   const days = [...CLOSE_DAYS.filter((d) => d < 0), 0, ...CLOSE_DAYS.filter((d) => d > 0)];
   return (
     <Box sx={{ overflowX: 'auto' }}>
@@ -45,8 +47,22 @@ export function CloseTimeline({ monthEnd, holidays, asOf, views }: CloseTimeline
           return (
             <Box
               key={d}
-              title={`${due.length} task${due.length === 1 ? '' : 's'} due`}
-              sx={{ flex: 1, borderRadius: 1, py: 1, textAlign: 'center', bgcolor: modeColor(c.bg), color: modeColor(c.fg) }}
+              component="button"
+              type="button"
+              onClick={() => onDay(date)}
+              title={`${due.length} task${due.length === 1 ? '' : 's'} due · open them`}
+              sx={{
+                all: 'unset',
+                flex: 1,
+                borderRadius: 1,
+                py: 1,
+                textAlign: 'center',
+                cursor: 'pointer',
+                bgcolor: modeColor(c.bg),
+                color: modeColor(c.fg),
+                '&:hover': { filter: 'brightness(0.95)' },
+                '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+              }}
             >
               <Typography variant="body2" sx={{ fontWeight: 600, color: 'inherit' }}>
                 {`${dayLabel(d)}${tone === 'today' ? ' · Today' : ''}`}

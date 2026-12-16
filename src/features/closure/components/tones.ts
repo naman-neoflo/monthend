@@ -1,5 +1,5 @@
 import type { TagVariant } from '@neofloai/atoms';
-import { text } from '@neofloai/atoms/tokens';
+import { surface, text } from '@neofloai/atoms/tokens';
 
 import { modeColor } from '@/shared/lib/modeColor';
 
@@ -36,3 +36,10 @@ export const REC_TAG: Record<RecStatus, TagVariant> = {
   preparing: 'information',
   not_started: 'secondary',
 };
+
+/** A whole block that acts as one button: pointer, hover wash and a focus ring. */
+export const CLICKABLE_SX = {
+  cursor: 'pointer',
+  '&:hover': { bgcolor: modeColor(surface.layers.card2) },
+  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+} as const;

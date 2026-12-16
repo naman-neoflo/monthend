@@ -34,11 +34,12 @@ export function ReconciliationsScreen() {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
   const [category, setCategory] = useState(ALL);
-  const [status, setStatus] = useState(ALL);
+  const [status, setStatus] = useState(() => params.get('status') ?? ALL);
   const [preparer, setPreparer] = useState(ALL);
   const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState(false);
   const opened = params.get('account');
+  const pick = (s: RecStatus) => setStatus((cur) => (cur === s ? ALL : s));
   const threshold = state.company.materialityThreshold;
   const rows = period.recs.map((r) => ({ r, a: state.accounts.find((x) => x.number === r.accountNumber), s: recStatus(r, threshold) }));
   const count = (s: RecStatus) => rows.filter((x) => x.s === s).length;
@@ -86,19 +87,19 @@ export function ReconciliationsScreen() {
     >
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
-          <Kpi label="Accounts reconciled" value={count('reconciled')} of={`/ ${rows.length}`} detail={`${Math.round((count('reconciled') / Math.max(1, rows.length)) * 100)}% of accounts`} />
+          <Kpi label="Accounts reconciled" onClick={() => pick('reconciled')} selected={status === 'reconciled'} value={count('reconciled')} of={`/ ${rows.length}`} detail={`${Math.round((count('reconciled') / Math.max(1, rows.length)) * 100)}% of accounts`} />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
-          <Kpi label="With differences" value={count('difference')} tone={count('difference') ? 'warning' : undefined} detail={`Over the ${formatMoney(threshold)} threshold`} />
+          <Kpi label="With differences" onClick={() => pick('difference')} selected={status === 'difference'} value={count('difference')} tone={count('difference') ? 'warning' : undefined} detail={`Over the ${formatMoney(threshold)} threshold`} />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
-          <Kpi label="Awaiting review" value={count('awaiting_review')} detail="Prepared, not yet reviewed" />
+          <Kpi label="Awaiting review" onClick={() => pick('awaiting_review')} selected={status === 'awaiting_review'} value={count('awaiting_review')} detail="Prepared, not yet reviewed" />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
-          <Kpi label="In preparation" value={count('preparing')} detail="Support balance not entered or not signed" />
+          <Kpi label="In preparation" onClick={() => pick('preparing')} selected={status === 'preparing'} value={count('preparing')} detail="Support balance not entered or not signed" />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
-          <Kpi label="Not started" value={count('not_started')} detail={`Due ${dayLabel(3)} · ${formatDayShort(due)}`} />
+          <Kpi label="Not started" onClick={() => pick('not_started')} selected={status === 'not_started'} value={count('not_started')} detail={`Due ${dayLabel(3)} · ${formatDayShort(due)}`} />
         </Grid>
       </Grid>
 

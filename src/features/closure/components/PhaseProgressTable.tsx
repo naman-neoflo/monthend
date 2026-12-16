@@ -1,10 +1,13 @@
 import { Box, LinearProgress, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tag } from '@neofloai/atoms';
 
+import type { KeyboardEvent } from 'react';
+
 import { formatShort } from '@/shared/lib/workday';
 
 import { pctLabel, tally } from '../model/status';
 import type { TaskView } from '../model/status';
 import type { Phase } from '../model/types';
+import { CLICKABLE_SX } from './tones';
 
 function Bar({ pct }: { pct: number }) {
   return (
@@ -20,7 +23,26 @@ function Bar({ pct }: { pct: number }) {
 }
 
 /** Progress by phase with a totals row; the totals are the sum of the rows. */
-export function PhaseProgressTable({ phases, views }: { phases: readonly Phase[]; views: readonly TaskView[] }) {
+interface PhaseProgressTableProps {
+  phases: readonly Phase[];
+  views: readonly TaskView[];
+  /** Opens the checklist on a phase (or every phase when null), optionally only its overdue tasks. */
+  onOpen: (phase: number | null, overdueOnly: boolean) => void;
+}
+
+function rowProps(go: () => void) {
+  return {
+    tabIndex: 0,
+    role: 'link',
+    onClick: go,
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key === 'Enter') go();
+    },
+    sx: CLICKABLE_SX,
+  };
+}
+
+export function PhaseProgressTable({ phases, views, onOpen }: PhaseProgressTableProps) {
   const total = tally(views);
   return (
     <TableContainer>
@@ -42,7 +64,7 @@ export function PhaseProgressTable({ phases, views }: { phases: readonly Phase[]
           {phases.map((ph) => {
             const t = tally(views.filter((v) => v.task.phase === ph.number));
             return (
-              <TableRow key={ph.number}>
+              <TableRow key={ph.number} {...rowProps(() => onOpen(ph.number, false))}>
                 <TableCell sx={{ fontWeight: 500 }}>{`${ph.number}. ${ph.name}`}</TableCell>
                 <TableCell>{ph.timing}</TableCell>
                 <TableCell align="right">{t.steps}</TableCell>
@@ -52,12 +74,27 @@ export function PhaseProgressTable({ phases, views }: { phases: readonly Phase[]
                 <TableCell>
                   <Bar pct={t.pct} />
                 </TableCell>
-                <TableCell align="right">{t.overdue > 0 ? <Tag size="sm" variant="orange" label={t.overdue} /> : 0}</TableCell>
+                <TableCell align="right">{t.overdue > 0 ? (
+                    <Box
+                      component="button"
+                      type="button"
+                      aria-label={`Open the ${t.overdue} overdue in phase ${ph.number}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpen(ph.number, true);
+                      }}
+                      sx={{ all: 'unset', cursor: 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}
+                    >
+                      <Tag size="sm" variant="orange" label={t.overdue} />
+                    </Box>
+                  ) : (
+                    0
+                  )}</TableCell>
                 <TableCell>{t.due ? formatShort(t.due) : '—'}</TableCell>
               </TableRow>
             );
           })}
-          <TableRow>
+          <TableRow {...rowProps(() => onOpen(null, false))}>
             <TableCell sx={{ fontWeight: 600 }}>Total</TableCell>
             <TableCell />
             <TableCell align="right" sx={{ fontWeight: 600 }}>{total.steps}</TableCell>

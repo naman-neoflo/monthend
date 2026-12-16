@@ -63,10 +63,10 @@ export function ChecklistScreen() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
-  const [phase, setPhase] = useState(ALL);
+  const [phase, setPhase] = useState(() => params.get('phase') ?? ALL);
   const [area, setArea] = useState(ALL);
   const [owner, setOwner] = useState(ALL);
-  const [status, setStatus] = useState(ALL);
+  const [status, setStatus] = useState(() => params.get('status') ?? ALL);
   const [adding, setAdding] = useState(false);
   const overdueOnly = params.get('overdue') === '1';
   const mineOnly = params.get('mine') === '1';
