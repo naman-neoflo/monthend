@@ -111,6 +111,7 @@ export function ChecklistScreen() {
 
   return (
     <Screen
+      showScope
       eyebrow={`${formatMonthYear(period.monthEnd)} close · ${state.phases.length} phases · ${totals.tasks} tasks · ${totals.steps} process steps`}
       title="Close checklist"
       actions={

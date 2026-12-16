@@ -75,7 +75,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 
 /** Screen 3: one task — its facts, steps, evidence, sign-off and comments. */
 export function TaskDetailScreen({ taskRef }: { taskRef: string }) {
-  const { state, period, views, user, locked } = useClosure();
+  const { state, period, views, allViews, user, locked } = useClosure();
   const run = useRun();
   const { upload, open } = useEvidence();
   const [reassign, setReassign] = useState(false);
@@ -89,10 +89,10 @@ export function TaskDetailScreen({ taskRef }: { taskRef: string }) {
 
   if (!view) {
     return (
-      <Screen title="Task not found">
+      <Screen title={allViews.some((v) => v.task.ref === taskRef) ? 'Not in your work' : 'Task not found'}>
         <Alert
           severity="warning"
-          title={`There is no task ${taskRef} in this period`}
+          title={allViews.some((v) => v.task.ref === taskRef) ? `Task ${taskRef} is not assigned to ${user?.name ?? 'you'}` : `There is no task ${taskRef} in this period`}
           action={
             <Link component={RouterLink} to={paths.checklist}>
               Close checklist

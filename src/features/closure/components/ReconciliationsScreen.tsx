@@ -29,7 +29,7 @@ const STATUSES: RecStatus[] = ['not_started', 'preparing', 'difference', 'awaiti
 
 /** Screen 4: the 28 balance sheet accounts by category, against the materiality threshold. */
 export function ReconciliationsScreen() {
-  const { state, period, user, locked, today } = useClosure();
+  const { state, period, recs, user, locked, today } = useClosure();
   const { success } = useSnackbar();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
@@ -41,10 +41,10 @@ export function ReconciliationsScreen() {
   const opened = params.get('account');
   const pick = (s: RecStatus) => setStatus((cur) => (cur === s ? ALL : s));
   const threshold = state.company.materialityThreshold;
-  const rows = period.recs.map((r) => ({ r, a: state.accounts.find((x) => x.number === r.accountNumber), s: recStatus(r, threshold) }));
+  const rows = recs.map((r) => ({ r, a: state.accounts.find((x) => x.number === r.accountNumber), s: recStatus(r, threshold) }));
   const count = (s: RecStatus) => rows.filter((x) => x.s === s).length;
   const due = dueDate(period.monthEnd, 3, state.holidays);
-  const people = state.users.filter((u) => period.recs.some((r) => (r.preparerId ?? r.ownerId) === u.id));
+  const people = state.users.filter((u) => recs.some((r) => (r.preparerId ?? r.ownerId) === u.id));
   const filtered = rows.filter(
     ({ r, a, s }) =>
       (!q.trim() || `${r.accountNumber} ${a?.name ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())) &&
@@ -69,6 +69,7 @@ export function ReconciliationsScreen() {
 
   return (
     <Screen
+      showScope
       eyebrow={`Trial balance as of ${formatShort(period.monthEnd)}, ${period.monthEnd.slice(0, 4)} · materiality threshold ${formatMoney(threshold)}`}
       title="Balance sheet reconciliations"
       actions={
@@ -194,7 +195,7 @@ export function ReconciliationsScreen() {
       <Typography variant="body2" color="text.secondary">
         Difference = GL balance − support balance. An account is Reconciled when the absolute difference is at or below the materiality threshold and both preparer and reviewer have signed. Credits shown in brackets. Click an account to work it.
       </Typography>
-      {opened && <RecDialog key={opened} account={opened} onClose={() => openAccount(null)} />}
+      {opened && rows.some((x) => x.r.accountNumber === opened) && <RecDialog key={opened} account={opened} onClose={() => openAccount(null)} />}
       {importing && <ImportTbDialog open={importing} onClose={() => setImporting(false)} />}
       {adding && <AddAccountDialog open={adding} onClose={() => setAdding(false)} />}
     </Screen>

@@ -10,12 +10,14 @@ interface ScreenProps {
   eyebrow?: ReactNode | undefined;
   title: string;
   actions?: ReactNode | undefined;
+  /** Says so when the profile sees only its own work. Off for company-wide screens like setup. */
+  showScope?: boolean | undefined;
   children: ReactNode;
 }
 
 /** A page: eyebrow, title and actions, then a scrolling body. Says when the period is read-only. */
-export function Screen({ eyebrow, title, actions, children }: ScreenProps) {
-  const { period, state, user } = useClosure();
+export function Screen({ eyebrow, title, actions, showScope, children }: ScreenProps) {
+  const { period, state, user, scoped, views, recs } = useClosure();
   const locked = period.status === 'locked';
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', '@media print': { overflow: 'visible' } }}>
@@ -40,6 +42,11 @@ export function Screen({ eyebrow, title, actions, children }: ScreenProps) {
         {locked && (
           <Alert severity="info" title={`${formatMonthYear(period.monthEnd)} is locked`}>
             {`Read-only for everyone. Locked by ${shortName(state.users, period.lockedBy)}${period.lockedAt ? ` on ${formatLong(period.lockedAt.slice(0, 10))}` : ''}. ${user?.role === 'Controller' ? 'You can unlock it from Archive & audit trail, with a reason.' : 'Only the Controller can unlock it.'}`}
+          </Alert>
+        )}
+        {showScope && scoped && user && (
+          <Alert severity="info" title={`Showing ${user.name}'s work only`}>
+            {`${views.length} task${views.length === 1 ? '' : 's'} and ${recs.length} account${recs.length === 1 ? '' : 's'} you own, back up or review as ${user.title}. Switch to the Controller profile to see the whole close.`}
           </Alert>
         )}
         {user?.role === 'Viewer' && !locked && (

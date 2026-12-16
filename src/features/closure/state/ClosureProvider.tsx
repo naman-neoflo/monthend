@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { activePeriod, closePosition, markNotificationsRead, switchPeriod as withPeriod } from '../model/actions';
+import { recInScope, seesEverything, taskInScope } from '../model/scope';
 import { tally, taskViews } from '../model/status';
 import type { ClosureState, Ctx } from '../model/types';
 import { ClosureContext } from './closureContext';
@@ -49,11 +50,17 @@ export function ClosureProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ClosureValue>(() => {
     const period = activePeriod(state);
     const { asOf, day } = closePosition(state, period, today);
-    const views = taskViews(period, state.holidays, asOf);
+    const allViews = taskViews(period, state.holidays, asOf);
+    const user = state.users.find((u) => u.id === state.currentUserId);
+    const views = allViews.filter((v) => taskInScope(user, v.task));
+    const recs = period.recs.filter((r) => recInScope(user, r, state.accounts.find((a) => a.number === r.accountNumber), state.roles));
     return {
       state,
       period,
-      user: state.users.find((u) => u.id === state.currentUserId),
+      user,
+      allViews,
+      recs,
+      scoped: !seesEverything(user),
       asOf,
       today,
       closeDay: day,

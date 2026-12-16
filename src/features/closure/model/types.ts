@@ -114,6 +114,8 @@ export interface Account {
   name: string;
   category: string;
   source: string;
+  /** The owner role (e.g. Tax) whose person and backup see this account. */
+  ownerRole?: string | undefined;
 }
 
 export interface Reconciliation {

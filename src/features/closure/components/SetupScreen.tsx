@@ -24,7 +24,7 @@ import { useRun } from './useRun';
 /** Screen 5: the inputs every due date is worked out from, the calendar they produce, holidays and owners. */
 export function SetupScreen() {
   const navigate = useNavigate();
-  const { state, period, views, user, asOf, locked } = useClosure();
+  const { state, period, allViews: views, user, asOf, locked } = useClosure();
   const run = useRun();
   const [company, setCompany] = useState(state.company.name);
   const [monthEnd, setMonthEnd] = useState(period.monthEnd);

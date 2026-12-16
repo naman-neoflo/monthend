@@ -20,9 +20,9 @@ const DUE_TODAY_SHOWN = 5;
 /** Screen 1: the Controller's home. */
 export function DashboardScreen() {
   const navigate = useNavigate();
-  const { state, period, views, totals, asOf, closeDay, user } = useClosure();
+  const { state, period, views, recs, scoped, totals, asOf, closeDay, user } = useClosure();
   const threshold = state.company.materialityThreshold;
-  const statuses = period.recs.map((r) => recStatus(r, threshold));
+  const statuses = recs.map((r) => recStatus(r, threshold));
   const reconciled = statuses.filter((s) => s === 'reconciled').length;
   const differences = statuses.filter((s) => s === 'difference').length;
   const target = targetClose(period, state.holidays);
@@ -43,6 +43,7 @@ export function DashboardScreen() {
 
   return (
     <Screen
+      showScope
       eyebrow={`${state.company.name} · Month-end ${formatDayShort(period.monthEnd)}, ${period.monthEnd.slice(0, 4)}`}
       title="Close dashboard"
       actions={
@@ -78,7 +79,7 @@ export function DashboardScreen() {
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
-          <Kpi label="Accounts reconciled" onClick={() => void navigate(differences > 0 ? `${paths.reconciliations}?status=difference` : paths.reconciliations)} value={reconciled} of={`/ ${period.recs.length}`} detail={`${differences} with difference${differences === 1 ? '' : 's'}`} />
+          <Kpi label="Accounts reconciled" onClick={() => void navigate(differences > 0 ? `${paths.reconciliations}?status=difference` : paths.reconciliations)} value={reconciled} of={`/ ${recs.length}`} detail={`${differences} with difference${differences === 1 ? '' : 's'}`} />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 'grow' }}>
           <Kpi label="Target close (D+5)" onClick={() => void navigate(paths.setup)} value={formatShort(target)} detail={`${left} working day${left === 1 ? '' : 's'} left · today is ${dayLabel(closeDay)}`} />
@@ -101,7 +102,7 @@ export function DashboardScreen() {
             flush
           >
             <PhaseProgressTable
-              phases={state.phases}
+              phases={scoped ? state.phases.filter((ph) => views.some((v) => v.task.phase === ph.number)) : state.phases}
               views={views}
               onOpen={(phase, overdueOnly) => checklist({ ...(phase === null ? {} : { phase: String(phase) }), ...(overdueOnly ? { overdue: '1' } : {}) })}
             />

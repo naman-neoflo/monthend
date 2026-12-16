@@ -9,6 +9,7 @@ import { isController, shortName } from '../model/people';
 import { lockReadiness } from '../model/readiness';
 import { isDone } from '../model/status';
 import type { Period } from '../model/types';
+import { auditItemInScope } from '../model/scope';
 import { useClosure } from '../state/useClosure';
 import { exportArchivedPack, exportAudit, exportClosePack } from './exportFiles';
 import { LockDialog } from './LockDialog';
@@ -25,7 +26,7 @@ function when(at: string): string {
 
 /** Screen 6: lock readiness, every close period with its close pack, and the append-only audit log. */
 export function ArchiveScreen() {
-  const { state, period, user, today, locked, switchPeriod } = useClosure();
+  const { state, period, user, today, locked, switchPeriod, scoped, views, recs } = useClosure();
   const { success, error } = useSnackbar();
   const [who, setWho] = useState(ALL);
   const [action, setAction] = useState(ALL);
@@ -34,7 +35,9 @@ export function ArchiveScreen() {
   const name = formatMonthYear(period.monthEnd);
   const H = state.holidays;
   const userName = (id: string) => (id === 'system' ? 'System' : shortName(state.users, id));
-  const events = state.audit.filter((e) => e.periodId === period.id).toSorted((a, b) => b.at.localeCompare(a.at));
+  const taskRefs = new Set(views.map((v) => v.task.ref));
+  const accountNums = new Set(recs.map((x) => x.accountNumber));
+  const events = state.audit.filter((e) => e.periodId === period.id && (!scoped || e.userId === user?.id || auditItemInScope(e.item, taskRefs, accountNums))).toSorted((a, b) => b.at.localeCompare(a.at));
   const actions = [...new Set(events.map((e) => e.action))].toSorted();
   const people = [...new Set(events.map((e) => e.userId))];
   const shown = events.filter((e) => (who === ALL || e.userId === who) && (action === ALL || e.action === action));
@@ -54,6 +57,7 @@ export function ArchiveScreen() {
 
   return (
     <Screen
+      showScope
       eyebrow="Closed periods are read-only · every change is logged"
       title="Archive & audit trail"
       actions={
