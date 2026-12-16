@@ -38,7 +38,7 @@ export async function exportClosePack(state: ClosureState, period: Period, today
   const r = lockReadiness(state, period);
   const summary = [
     `Close pack · ${state.company.name} · month-end ${formatLong(period.monthEnd)}`,
-    `Status: ${period.status === 'locked' ? `Locked by ${shortName(state.users, period.lockedBy)} at ${period.lockedAt ?? ''}` : 'Open'}`,
+    `Status: ${period.status === 'locked' ? `Locked by ${shortName(state.users, period.lockedBy)} at ${period.lockedAt ?? ''}` : period.status === 'draft' ? 'Draft' : 'Published'}`,
     `Steps Complete or N/A: ${r.stepsDone} of ${r.stepsTotal}`,
     `Accounts reconciled and reviewed: ${r.accountsDone} of ${r.accountsTotal}`,
     `Task 6.6 Controller & CFO sign-off: ${r.signoffDone ? 'complete' : 'open'}`,

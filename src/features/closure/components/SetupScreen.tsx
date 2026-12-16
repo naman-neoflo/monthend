@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Card, CardHeader, Checkbox, Grid, IconButton, MenuItem, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@neofloai/atoms';
+import { Alert, Box, Button, Card, CardHeader, Checkbox, Grid, IconButton, MenuItem, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tag, TextField, Typography } from '@neofloai/atoms';
 import { PencilSimpleIcon, TrashIcon } from '@neofloai/atoms/icons';
 import { surface } from '@neofloai/atoms/tokens';
 import { useState } from 'react';
@@ -8,24 +8,31 @@ import { paths } from '@/shared/config/paths';
 import { modeColor } from '@/shared/lib/modeColor';
 import { addDays, dayLabel, formatDayShort, formatLong, nextMonthEnd, formatMonthYear } from '@/shared/lib/workday';
 
-import { deleteHoliday, saveSetup, setRoleAssignment } from '../model/actions';
+import { deleteHoliday, saveHoliday, saveSetup, setRoleAssignment } from '../model/actions';
+import type { SetupInput } from '../model/actions';
 import { CLOSE_DAYS, dueDate } from '../model/calendar';
 import { isController, rolesOf, shortName } from '../model/people';
 import type { Holiday } from '../model/types';
 import { useClosure } from '../state/useClosure';
+import { ManualDatesPanel } from './ManualDatesPanel';
+import { PublishPanel } from './PublishPanel';
+import { RemindersPanel } from './RemindersPanel';
+import { usePublishedChange } from './usePublishedChange';
 import { HolidayDialog } from './HolidayDialog';
 import { MonthCalendar } from './MonthCalendar';
 import type { DayKind } from './MonthCalendar';
 import { Panel } from './Panel';
 import { Screen } from './Screen';
 import { StartNextDialog } from './StartNextDialog';
+import { TONE_SX } from './tones';
 import { useRun } from './useRun';
 
 /** Screen 5: the inputs every due date is worked out from, the calendar they produce, holidays and owners. */
 export function SetupScreen() {
   const navigate = useNavigate();
-  const { state, period, allViews: views, user, asOf, locked } = useClosure();
+  const { state, period, allViews: views, user, asOf, locked, simulate } = useClosure();
   const run = useRun();
+  const guard = usePublishedChange();
   const [company, setCompany] = useState(state.company.name);
   const [monthEnd, setMonthEnd] = useState(period.monthEnd);
   const [asOfInput, setAsOf] = useState(period.asOf ?? '');
@@ -74,11 +81,15 @@ export function SetupScreen() {
       title="Close calendar & setup"
       actions={
         <>
+          <Tag variant={period.status === 'draft' ? 'warning' : period.status === 'locked' ? 'secondary' : 'success'} label={`${formatMonthYear(period.monthEnd)} · ${period.status === 'draft' ? 'Draft' : period.status === 'locked' ? 'Locked' : 'Published'}`} />
           <Button
             variant="secondary"
             appearance="outline"
             disabled={!admin || !dirty || !Number.isFinite(t)}
-            onClick={() => run('Setup saved. Every due date is recalculated.', saveSetup, { companyName: company.trim(), monthEnd, asOf: asOfInput || null, threshold: t, ownerId: owner, isQuarterEnd: quarter, isYearEnd: year })}
+            onClick={() => {
+              const input: SetupInput = { companyName: company.trim(), monthEnd, asOf: asOfInput || null, threshold: t, ownerId: owner, isQuarterEnd: quarter, isYearEnd: year };
+              guard.request(simulate(saveSetup, { ...input, reason: 'preview' }), (reason) => run('Setup saved. Every due date is recalculated.', saveSetup, { ...input, reason }));
+            }}
           >
             Save changes
           </Button>
@@ -89,6 +100,7 @@ export function SetupScreen() {
       }
     >
       {!isController(user) && <Alert severity="info">Only the Controller can change the setup. You can read it.</Alert>}
+      {(period.status !== 'draft' || isController(user)) && <PublishPanel />}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, lg: 5 }}>
           <Stack sx={{ gap: 2 }}>
@@ -167,7 +179,7 @@ export function SetupScreen() {
                           <IconButton size="sm" variant="secondary" appearance="text" aria-label={`Edit ${h.name}`} disabled={!admin} onClick={() => setHoliday(h)}>
                             <PencilSimpleIcon />
                           </IconButton>
-                          <IconButton size="sm" variant="secondary" appearance="text" aria-label={`Delete ${h.name}`} disabled={!admin} onClick={() => run(`${h.name} deleted. Due dates recalculated.`, deleteHoliday, h.date)}>
+                          <IconButton size="sm" variant="secondary" appearance="text" aria-label={`Delete ${h.name}`} disabled={!admin} onClick={() => guard.request(simulate(deleteHoliday, h.date, 'preview'), (reason) => run(`${h.name} deleted. Due dates recalculated.`, deleteHoliday, h.date, reason))}>
                             <TrashIcon />
                           </IconButton>
                         </TableCell>
@@ -177,6 +189,8 @@ export function SetupScreen() {
                 </Table>
               </TableContainer>
             </Card>
+            <ManualDatesPanel />
+            {isController(user) && <RemindersPanel />}
           </Stack>
         </Grid>
         <Grid size={{ xs: 12, lg: 7 }}>
@@ -252,6 +266,7 @@ export function SetupScreen() {
                 <TableCell>Primary</TableCell>
                 <TableCell>Backup</TableCell>
                 <TableCell align="right">Tasks this period</TableCell>
+                <TableCell>Calendar</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -259,27 +274,60 @@ export function SetupScreen() {
                 <TableRow key={r.role}>
                   <TableCell sx={{ fontWeight: 600 }}>{r.role}</TableCell>
                   <TableCell>
-                    <Select value={r.primaryId} disabled={!admin} onChange={(e) => run(`${r.role} now ${shortName(state.users, String(e.target.value))}.`, setRoleAssignment, r.role, String(e.target.value), r.backupId)} sx={{ minWidth: 220 }} aria-label={`${r.role} primary`}>
+                    <Select value={r.primaryId} disabled={!admin} onChange={(e) => {
+                        const id = String(e.target.value);
+                        guard.request(simulate(setRoleAssignment, r.role, id, r.backupId, 'preview'), (reason) => run(`${r.role} now ${shortName(state.users, id)}.`, setRoleAssignment, r.role, id, r.backupId, reason));
+                      }} sx={{ minWidth: 220 }} aria-label={`${r.role} primary`}>
                       {people.map((u) => (
                         <MenuItem key={u.id} value={u.id}>{`${u.name} · ${u.title}`}</MenuItem>
                       ))}
                     </Select>
                   </TableCell>
                   <TableCell>
-                    <Select value={r.backupId} disabled={!admin} onChange={(e) => run(`${r.role} backup now ${shortName(state.users, String(e.target.value))}.`, setRoleAssignment, r.role, r.primaryId, String(e.target.value))} sx={{ minWidth: 220 }} aria-label={`${r.role} backup`}>
+                    <Select value={r.backupId} disabled={!admin} onChange={(e) => {
+                        const id = String(e.target.value);
+                        guard.request(simulate(setRoleAssignment, r.role, r.primaryId, id, 'preview'), (reason) => run(`${r.role} backup now ${shortName(state.users, id)}.`, setRoleAssignment, r.role, r.primaryId, id, reason));
+                      }} sx={{ minWidth: 220 }} aria-label={`${r.role} backup`}>
                       {people.map((u) => (
                         <MenuItem key={u.id} value={u.id}>{`${u.name} · ${u.title}`}</MenuItem>
                       ))}
                     </Select>
                   </TableCell>
                   <TableCell align="right">{views.filter((v) => rolesOf(v.task.owner).includes(r.role)).length}</TableCell>
+                  <TableCell>
+                    {period.status === 'draft' || !views.some((v) => v.task.ownerId === r.primaryId) ? (
+                      '—'
+                    ) : period.acknowledgements.some((a) => a.userId === r.primaryId) ? (
+                      <Box component="span" sx={TONE_SX.success}>
+                        Confirmed
+                      </Box>
+                    ) : (
+                      <Box component="span" sx={TONE_SX.warning}>
+                        Not confirmed
+                      </Box>
+                    )}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </TableContainer>
       </Card>
-      {holiday !== null && <HolidayDialog holiday={holiday === 'new' ? null : holiday} onClose={() => setHoliday(null)} />}
+      {holiday !== null && (
+        <HolidayDialog
+          holiday={holiday === 'new' ? null : holiday}
+          onClose={() => setHoliday(null)}
+          onSave={(h) => {
+            const replacing = holiday === 'new' ? undefined : holiday.date;
+            guard.request(simulate(saveHoliday, h, replacing, 'preview'), (reason) => {
+              const done = run(`${h.name.trim()} saved.`, saveHoliday, h, replacing, reason);
+              if (done) setHoliday(null);
+              return done;
+            });
+          }}
+        />
+      )}
+      {guard.dialog}
       {starting && <StartNextDialog open={starting} onClose={() => setStarting(false)} />}
     </Screen>
   );

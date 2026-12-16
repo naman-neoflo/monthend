@@ -10,12 +10,17 @@ import { dayLabel, formatMonthYear } from '@/shared/lib/workday';
 
 import { useClosure } from '../state/useClosure';
 
+function label(status: string): string {
+  return status === 'locked' ? 'Locked' : status === 'draft' ? 'Draft' : 'Published';
+}
+
 /** The rail's footer: the period, Open or Locked, and today's close day. Opens a switcher when there is more than one, else the archive. */
 export function PeriodCard() {
-  const { state, period, closeDay, switchPeriod } = useClosure();
+  const { state, period, closeDay, switchPeriod, user } = useClosure();
+  const periods = state.periods.filter((p) => p.status !== 'draft' || user?.role === 'Controller');
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const navigate = useNavigate();
-  const many = state.periods.length > 1;
+  const many = periods.length > 1;
   return (
     <Box sx={{ p: 1.5, flexShrink: 0 }}>
       <Box
@@ -33,12 +38,12 @@ export function PeriodCard() {
         </Typography>
         <Tag
           size="sm"
-          variant={period.status === 'locked' ? 'secondary' : 'information'}
-          label={period.status === 'locked' ? 'Locked' : `Open · Day ${dayLabel(closeDay)}`}
+          variant={period.status === 'locked' ? 'secondary' : period.status === 'draft' ? 'warning' : 'information'}
+          label={period.status === 'published' ? `Published · Day ${dayLabel(closeDay)}` : label(period.status)}
         />
       </Box>
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
-        {state.periods.toReversed().map((p) => (
+        {periods.toReversed().map((p) => (
           <MenuItem
             key={p.id}
             selected={p.id === period.id}
@@ -47,7 +52,7 @@ export function PeriodCard() {
               setAnchor(null);
             }}
           >
-            {`${formatMonthYear(p.monthEnd)} · ${p.status === 'locked' ? 'Locked' : 'Open'}`}
+            {`${formatMonthYear(p.monthEnd)} · ${label(p.status)}`}
           </MenuItem>
         ))}
       </Menu>

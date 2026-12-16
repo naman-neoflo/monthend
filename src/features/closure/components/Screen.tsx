@@ -17,7 +17,7 @@ interface ScreenProps {
 
 /** A page: eyebrow, title and actions, then a scrolling body. Says when the period is read-only. */
 export function Screen({ eyebrow, title, actions, showScope, children }: ScreenProps) {
-  const { period, state, user, scoped, views, recs } = useClosure();
+  const { period, state, user, scoped, views, recs, hidden } = useClosure();
   const locked = period.status === 'locked';
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', '@media print': { overflow: 'visible' } }}>
@@ -44,7 +44,12 @@ export function Screen({ eyebrow, title, actions, showScope, children }: ScreenP
             {`Read-only for everyone. Locked by ${shortName(state.users, period.lockedBy)}${period.lockedAt ? ` on ${formatLong(period.lockedAt.slice(0, 10))}` : ''}. ${user?.role === 'Controller' ? 'You can unlock it from Archive & audit trail, with a reason.' : 'Only the Controller can unlock it.'}`}
           </Alert>
         )}
-        {showScope && scoped && user && (
+        {period.status === 'draft' && (
+          <Alert severity={hidden ? 'info' : 'warning'} title={`${formatMonthYear(period.monthEnd)} is a Draft`}>
+            {hidden ? 'The Controller is preparing this close. Your tasks appear once the calendar is published.' : 'Only you can see it and nothing has been sent. Check dates and owners, then Publish calendar in Close calendar & setup.'}
+          </Alert>
+        )}
+        {showScope && scoped && user && !hidden && (
           <Alert severity="info" title={`Showing ${user.name}'s work only`}>
             {`${views.length} task${views.length === 1 ? '' : 's'} and ${recs.length} account${recs.length === 1 ? '' : 's'} you own, back up or review as ${user.title}. Switch to the Controller profile to see the whole close.`}
           </Alert>

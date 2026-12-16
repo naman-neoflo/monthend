@@ -29,11 +29,14 @@ import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router';
 import { pathTo, paths } from '@/shared/config/paths';
 import { dayLabel, formatMonthYear, formatShort } from '@/shared/lib/workday';
 
+import { HANDOFF_LABEL } from '../model/handoff';
+import type { HandoffState } from '../model/handoff';
 import { isController } from '../model/people';
 import { TASK_STATUS_LABEL, myTasks, pctLabel, tally } from '../model/status';
 import type { TaskStatus, TaskView } from '../model/status';
 import { useClosure } from '../state/useClosure';
 import { exportWorkbook } from './exportFiles';
+import { HandoffTag } from './HandoffTag';
 import { Screen } from './Screen';
 import { StepsTable } from './StepsTable';
 import { TaskStatusTag } from './TaskStatusTag';
@@ -42,6 +45,7 @@ import { TONE_SX } from './tones';
 
 const ALL = 'all';
 const STATUS_FILTERS: TaskStatus[] = ['not_started', 'in_progress', 'complete'];
+const HANDOFF_FILTERS: HandoffState[] = ['waiting', 'ready', 'started_early', 'in_progress', 'done'];
 
 function matches(v: TaskView, q: string): boolean {
   if (!q) return true;
@@ -67,6 +71,7 @@ export function ChecklistScreen() {
   const [area, setArea] = useState(ALL);
   const [owner, setOwner] = useState(ALL);
   const [status, setStatus] = useState(() => params.get('status') ?? ALL);
+  const [handoff, setHandoff] = useState(() => params.get('handoff') ?? ALL);
   const [adding, setAdding] = useState(false);
   const overdueOnly = params.get('overdue') === '1';
   const mineOnly = params.get('mine') === '1';
@@ -93,6 +98,7 @@ export function ChecklistScreen() {
       (area === ALL || v.task.area === area) &&
       (owner === ALL || v.task.ownerId === owner || v.task.backupId === owner) &&
       (status === ALL || v.status === status) &&
+      (handoff === ALL || v.handoff.state === handoff) &&
       (!overdueOnly || v.overdue) &&
       (!mineOnly || mine.has(v.task.ref)) &&
       (!due || v.due === due),
@@ -106,6 +112,7 @@ export function ChecklistScreen() {
     setArea(ALL);
     setOwner(ALL);
     setStatus(ALL);
+    setHandoff(ALL);
     setParams(new URLSearchParams());
   };
 
@@ -168,6 +175,14 @@ export function ChecklistScreen() {
                 <MenuItem key={s} value={s}>
                   {TASK_STATUS_LABEL[s]}
                 </MenuItem>
+              ))}
+            </Select>
+          </Grid>
+          <Grid size={{ xs: 6, md: 'grow' }}>
+            <Select label="Hand-off" value={handoff} onChange={(e) => setHandoff(String(e.target.value))} fullWidth>
+              <MenuItem value={ALL}>Any hand-off</MenuItem>
+              {HANDOFF_FILTERS.map((h) => (
+                <MenuItem key={h} value={h}>{`${HANDOFF_LABEL[h]} · ${views.filter((v) => v.handoff.state === h).length}`}</MenuItem>
               ))}
             </Select>
           </Grid>
@@ -239,6 +254,7 @@ export function ChecklistScreen() {
                       <TableCell>Due</TableCell>
                       <TableCell align="right">Steps</TableCell>
                       <TableCell>Status</TableCell>
+                      <TableCell>Hand-off</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -278,10 +294,13 @@ export function ChecklistScreen() {
                             <TableCell>
                               <TaskStatusTag status={v.status} overdue={v.overdue} />
                             </TableCell>
+                            <TableCell>
+                              <HandoffTag handoff={v.handoff} />
+                            </TableCell>
                           </TableRow>
                           {expanded && (
                             <TableRow>
-                              <TableCell colSpan={9} sx={{ py: 1.5 }}>
+                              <TableCell colSpan={10} sx={{ py: 1.5 }}>
                                 <Card>
                                   <StepsTable view={v} />
                                 </Card>

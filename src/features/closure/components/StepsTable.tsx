@@ -5,6 +5,7 @@ import { formatShort } from '@/shared/lib/workday';
 
 import { reviewStep, setStepStatus } from '../model/actions';
 import { canReview, canWork, shortName } from '../model/people';
+import { waitingMessage } from '../model/handoff';
 import { STEP_STATUS_LABEL, isDone, isOverdue } from '../model/status';
 import type { TaskView } from '../model/status';
 import type { StepStatus } from '../model/types';
@@ -30,6 +31,8 @@ export function StepsTable({ view }: { view: TaskView }) {
   const [naFor, setNaFor] = useState<string | null>(null);
   const editable = !locked && canWork(user, view.task);
   const reviewer = !locked && canReview(user);
+  // A Waiting task cannot start until its inputs are done; N/A is still allowed.
+  const waiting = view.handoff.state === 'waiting';
 
   const change = (ref: string, status: StepStatus) => {
     if (status === 'na') setNaFor(ref);
@@ -67,7 +70,7 @@ export function StepsTable({ view }: { view: TaskView }) {
                             if (next) change(s.ref, next);
                           }} sx={{ minWidth: 150 }} aria-label={`Status of ${s.ref}`} {...(late ? { status: 'warning' as const } : {})}>
                           {STATUSES.map((st) => (
-                            <MenuItem key={st} value={st}>
+                            <MenuItem key={st} value={st} disabled={waiting && (st === 'in_progress' || st === 'complete')}>
                               {STEP_STATUS_LABEL[st]}
                             </MenuItem>
                           ))}
@@ -75,6 +78,11 @@ export function StepsTable({ view }: { view: TaskView }) {
                         {late && (
                           <Typography variant="caption" sx={TONE_SX.warning}>
                             Overdue
+                          </Typography>
+                        )}
+                        {waiting && s.status === 'not_started' && (
+                          <Typography variant="caption" color="text.secondary">
+                            {waitingMessage(view.handoff.open)}
                           </Typography>
                         )}
                       </Stack>

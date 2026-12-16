@@ -33,7 +33,15 @@ export function DashboardScreen() {
     .flatMap((v) => v.overdueSteps.map((s) => ({ v, s })));
   const overduePhases = [...new Set(overdue.map((o) => o.v.task.phase))];
   const overdueDays = [...new Set(overdue.map((o) => dayLabel(o.v.task.closeDay)))];
-  const dueToday = views.filter((v) => v.due === asOf).toSorted((a, b) => Number(a.status === 'complete') - Number(b.status === 'complete') || a.task.sortOrder - b.task.sortOrder);
+  // Open tasks only: a task already Complete is not "due" any more.
+  const dueToday = views.filter((v) => v.due === asOf && v.status !== 'complete').toSorted((a, b) => a.task.sortOrder - b.task.sortOrder);
+  const byRef = new Map(views.map((v) => [v.task.ref, v]));
+  const ready = views.filter((v) => v.handoff.state === 'ready');
+  const blocked = views
+    .filter((v) => v.handoff.state === 'waiting' || v.handoff.state === 'started_early')
+    .map((v) => ({ v, late: v.handoff.open.filter((r) => byRef.get(r)?.overdue) }))
+    .filter((b) => b.late.length > 0)
+    .toSorted((a, b) => b.late.length - a.late.length || a.v.task.sortOrder - b.v.task.sortOrder);
   const mine = user ? myTasks(views, user.id, asOf) : [];
   const open = (ref: string) => void navigate(pathTo(paths.task, { ref }));
   const checklist = (query: Record<string, string> = {}) => {
@@ -54,7 +62,7 @@ export function DashboardScreen() {
           <Button variant="secondary" appearance="outline" onClick={() => window.print()}>
             Export dashboard
           </Button>
-          <Button onClick={() => void navigate(`${paths.checklist}?mine=1`)}>{`Open my tasks (${mine.length})`}</Button>
+          <Button onClick={() => void navigate(paths.myTasks)}>{`Open my tasks (${mine.length})`}</Button>
         </>
       }
     >
@@ -136,11 +144,45 @@ export function DashboardScreen() {
               </CardContent>
             </Card>
             <Card component="section">
+              <CardHeader
+                title={`Blocked hand-offs (${blocked.length})`}
+                subheader="Tasks waiting on an overdue task"
+                action={
+                  <Link component={RouterLink} to={`${paths.checklist}?handoff=ready`} variant="body2">
+                    {`${ready.length} ready to start`}
+                  </Link>
+                }
+              />
+              <CardContent>
+                {blocked.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    No task is held up by a late one.
+                  </Typography>
+                ) : (
+                  <Stack sx={{ gap: 1 }}>
+                    {blocked.slice(0, DUE_TODAY_SHOWN).map(({ v, late }) => (
+                      <Box key={v.task.ref}>
+                        <Link component={RouterLink} to={pathTo(paths.task, { ref: v.task.ref })} variant="body2" sx={{ fontWeight: 600 }}>
+                          {`${v.task.ref} ${v.task.name}`}
+                        </Link>
+                        <Typography variant="body2" color="text.secondary">{`Waiting on ${late.length} overdue task${late.length === 1 ? '' : 's'}: ${late.join(', ')}`}</Typography>
+                      </Box>
+                    ))}
+                    {blocked.length > DUE_TODAY_SHOWN && (
+                      <Link component={RouterLink} to={`${paths.checklist}?handoff=waiting`} variant="body2">
+                        {`+ ${blocked.length - DUE_TODAY_SHOWN} more`}
+                      </Link>
+                    )}
+                  </Stack>
+                )}
+              </CardContent>
+            </Card>
+            <Card component="section">
               <CardHeader title={`Due today · ${dayLabel(closeDay)}`} subheader={formatLong(asOf)} />
               <CardContent>
                 {dueToday.length === 0 ? (
                   <Typography variant="body2" color="text.secondary">
-                    No tasks are due on the as-of date.
+                    No open tasks are due on the as-of date.
                   </Typography>
                 ) : (
                   <Stack sx={{ gap: 1.5 }}>
@@ -150,7 +192,7 @@ export function DashboardScreen() {
                           {`${v.task.ref} ${v.task.name}`}
                         </Link>
                         <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'right', flexShrink: 0 }}>
-                          {v.status === 'complete' ? 'Complete' : v.task.owner}
+                          {v.task.owner}
                         </Typography>
                       </Stack>
                     ))}

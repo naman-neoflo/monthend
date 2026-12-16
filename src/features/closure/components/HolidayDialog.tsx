@@ -1,13 +1,10 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@neofloai/atoms';
 import { useState } from 'react';
 
-import { saveHoliday } from '../model/actions';
 import type { Holiday } from '../model/types';
-import { useRun } from './useRun';
 
-/** Adds or edits a company holiday; every due date moves with it. */
-export function HolidayDialog({ holiday, onClose }: { holiday: Holiday | null; onClose: () => void }) {
-  const run = useRun();
+/** Adds or edits a company holiday; every due date moves with it. The caller saves it. */
+export function HolidayDialog({ holiday, onClose, onSave }: { holiday: Holiday | null; onClose: () => void; onSave: (holiday: Holiday) => void }) {
   const [date, setDate] = useState(holiday?.date ?? '');
   const [name, setName] = useState(holiday?.name ?? '');
   return (
@@ -27,9 +24,7 @@ export function HolidayDialog({ holiday, onClose }: { holiday: Holiday | null; o
         </Button>
         <Button
           disabled={!date || !name.trim()}
-          onClick={() => {
-            if (run(`${name.trim()} saved.`, saveHoliday, { date, name }, holiday?.date)) onClose();
-          }}
+          onClick={() => onSave({ date, name })}
         >
           Save
         </Button>

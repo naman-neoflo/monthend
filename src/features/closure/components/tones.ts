@@ -3,6 +3,7 @@ import { surface, text } from '@neofloai/atoms/tokens';
 
 import { modeColor } from '@/shared/lib/modeColor';
 
+import type { HandoffState } from '../model/handoff';
 import type { RecStatus, TaskStatus } from '../model/status';
 import type { StepStatus } from '../model/types';
 
@@ -43,3 +44,11 @@ export const CLICKABLE_SX = {
   '&:hover': { bgcolor: modeColor(surface.layers.card2) },
   '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
 } as const;
+
+export const HANDOFF_TAG: Record<HandoffState, TagVariant> = {
+  done: 'success',
+  ready: 'primary',
+  in_progress: 'information',
+  started_early: 'warning',
+  waiting: 'secondary',
+};

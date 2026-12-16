@@ -11,8 +11,9 @@ export function dueDate(monthEnd: string, closeDay: number, holidays: readonly H
   return workday(monthEnd, closeDay, holidaySet(holidays));
 }
 
-export function taskDue(period: Period, task: Pick<Task, 'closeDay'>, holidays: readonly Holiday[]): string {
-  return dueDate(period.monthEnd, task.closeDay, holidays);
+/** Due date = the manual date when the Controller set one, else WORKDAY(month-end, close day, holidays). */
+export function taskDue(period: Pick<Period, 'monthEnd'>, task: Pick<Task, 'closeDay' | 'dueManual'>, holidays: readonly Holiday[]): string {
+  return task.dueManual ?? dueDate(period.monthEnd, task.closeDay, holidays);
 }
 
 /** Close Day 1 = WORKDAY(month-end, 1). */

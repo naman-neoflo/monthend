@@ -9,3 +9,5 @@ export { ReconciliationsScreen } from './components/ReconciliationsScreen';
 export { SetupScreen } from './components/SetupScreen';
 export { TemplateScreen } from './components/TemplateScreen';
 export { ArchiveScreen } from './components/ArchiveScreen';
+export { MyTasksScreen } from './components/MyTasksScreen';
+export { NotificationsScreen } from './components/NotificationsScreen';

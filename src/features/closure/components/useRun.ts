@@ -15,7 +15,7 @@ export function useRun() {
     <A extends unknown[]>(done: string | null, fn: Action<A>, ...args: A): boolean => {
       const out = act(fn, ...args);
       if (!out.ok) error(out.error ?? 'Not allowed.');
-      else if (done) success(done);
+      else if (out.info ?? done) success(out.info ?? done ?? '');
       return out.ok;
     },
     [act, success, error],

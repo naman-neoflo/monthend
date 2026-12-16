@@ -123,7 +123,7 @@ export function ArchiveScreen() {
                   <TableCell>{p.lockedAt ? formatShort(p.lockedAt.slice(0, 10)) : '—'}</TableCell>
                   <TableCell>{lockedDay(p)}</TableCell>
                   <TableCell>{`${p.steps.filter((s) => isDone(s.status)).length} / ${p.steps.length}`}</TableCell>
-                  <TableCell>{p.status === 'locked' ? <Tag size="sm" variant="primary" label="Locked" /> : <Tag size="sm" variant="information" label="Open" />}</TableCell>
+                  <TableCell>{p.status === 'locked' ? <Tag size="sm" variant="primary" label="Locked" /> : <Tag size="sm" variant={p.status === 'draft' ? 'warning' : 'information'} label={p.status === 'draft' ? 'Draft' : 'Published'} />}</TableCell>
                   <TableCell>
                     {p.status === 'locked' ? (
                       <Link component="button" type="button" onClick={() => pack(p)}>{`Close pack ${fileStem(p)}.zip`}</Link>

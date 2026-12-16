@@ -1,20 +1,23 @@
-import { dayLabel, formatMonthYear, nextMonthEnd } from '@/shared/lib/workday';
+import { dayLabel, formatLong, formatMonthYear, nextMonthEnd } from '@/shared/lib/workday';
 
-import { asOfDate, currentCloseDay, periodKey, targetClose } from './calendar';
+import { asOfDate, currentCloseDay, periodKey, targetClose, taskDue } from './calendar';
+import { afterStepChange, announceChanges, lockNotice, periodName, taskLabel } from './events';
+import { handoffs, waitingMessage } from './handoff';
+import { nextId } from './ids';
 import { formatAmount } from './money';
+import { notice } from './notices';
+import { activePeriod, editPeriod, findStep, findTask, log, no, ok, setPeriod, withStep, withTask } from './plumbing';
 import { buildPeriod, inScope, newStep, newTask } from './period';
 import { canPrepareRecs, canReview, canWork, isController, resolveOwner, rolesOf, shortName, userById } from './people';
 import { lockReadiness } from './readiness';
 import { STEP_STATUS_LABEL, difference, isDone, recStatus, stepsOf } from './status';
 import type {
-  AuditEvent,
   ClosureState,
   Comment,
   Ctx,
   Evidence,
   Holiday,
   LinkedType,
-  Notification,
   Period,
   Reconciliation,
   Result,
@@ -25,88 +28,7 @@ import type {
   TaskTemplate,
 } from './types';
 
-// Plumbing
-
-function ok(state: ClosureState): Result {
-  return { ok: true, state };
-}
-
-function no(state: ClosureState, error: string): Result {
-  return { ok: false, state, error };
-}
-
-let seq = 0;
-function nextId(prefix: string, ctx: Ctx): string {
-  seq += 1;
-  return `${prefix}-${ctx.at.replaceAll(/\D/g, '')}-${seq}`;
-}
-
-export function activePeriod(state: ClosureState): Period {
-  const p = state.periods.find((x) => x.id === state.activePeriodId) ?? state.periods[0];
-  if (!p) throw new Error('No period');
-  return p;
-}
-
-/** Appends to the audit log. The log is never edited or trimmed. */
-export function log(
-  state: ClosureState,
-  ctx: Ctx,
-  e: Pick<AuditEvent, 'action' | 'itemType' | 'item'> & Partial<Pick<AuditEvent, 'oldValue' | 'newValue' | 'periodId'>>,
-): ClosureState {
-  const event: AuditEvent = {
-    id: nextId('a', ctx),
-    periodId: e.periodId ?? state.activePeriodId,
-    at: ctx.at,
-    userId: ctx.by,
-    action: e.action,
-    itemType: e.itemType,
-    item: e.item,
-    oldValue: e.oldValue ?? '',
-    newValue: e.newValue ?? '',
-  };
-  return { ...state, audit: [...state.audit, event] };
-}
-
-function notify(state: ClosureState, ctx: Ctx, userIds: readonly string[], text: string, link: string): ClosureState {
-  const fresh: Notification[] = [...new Set(userIds)]
-    .filter((id) => id && id !== ctx.by)
-    .map((userId) => ({ id: nextId('n', ctx), userId, at: ctx.at, text, link, read: false }));
-  return fresh.length ? { ...state, notifications: [...state.notifications, ...fresh] } : state;
-}
-
-function setPeriod(state: ClosureState, period: Period): ClosureState {
-  return { ...state, periods: state.periods.map((p) => (p.id === period.id ? period : p)) };
-}
-
-/**
- * Every edit to a period goes through here: a locked period refuses it,
- * and the refused attempt is logged.
- */
-function editPeriod(state: ClosureState, ctx: Ctx, what: string, item: string): Result | null {
-  const period = activePeriod(state);
-  if (period.status === 'locked') {
-    const logged = log(state, ctx, { action: 'Edit refused', itemType: 'Period', item, newValue: `${what}: ${formatMonthYear(period.monthEnd)} is locked` });
-    return no(logged, `${formatMonthYear(period.monthEnd)} is locked. Unlock it before making changes.`);
-  }
-  if (!userById(state.users, ctx.by)?.active) return no(state, 'Pick an active profile to make changes.');
-  return null;
-}
-
-function findTask(period: Period, ref: string): Task | undefined {
-  return period.tasks.find((t) => t.ref === ref);
-}
-
-function findStep(period: Period, ref: string): Step | undefined {
-  return period.steps.find((s) => s.ref === ref);
-}
-
-function withStep(period: Period, ref: string, fn: (s: Step) => Step): Period {
-  return { ...period, steps: period.steps.map((s) => (s.ref === ref ? fn(s) : s)) };
-}
-
-function withTask(period: Period, ref: string, fn: (t: Task) => Task): Period {
-  return { ...period, tasks: period.tasks.map((t) => (t.ref === ref ? fn(t) : t)) };
-}
+export { activePeriod, log };
 
 function withRec(period: Period, account: string, fn: (r: Reconciliation) => Reconciliation): Period {
   return { ...period, recs: period.recs.map((r) => (r.accountNumber === account ? fn(r) : r)) };
@@ -135,6 +57,14 @@ export function setStepStatus(state: ClosureState, ctx: Ctx, ref: string, status
   if (status === step.status) return ok(state);
   if (status === 'na' && !naReason?.trim()) return no(state, 'N/A needs a written reason.');
   if (ref === '6.6.2' && status === 'complete' && user?.role !== 'CFO') return no(state, 'Step 6.6.2 is the CFO approval: only the CFO can complete it.');
+  if (status === 'in_progress' || status === 'complete') {
+    const handoff = handoffs(period).get(task.ref);
+    if (handoff?.state === 'waiting') {
+      const message = waitingMessage(handoff.open);
+      const logged = log(state, ctx, { action: 'Edit refused', itemType: 'Step', item: ref, newValue: `${message} (hand-off)` });
+      return no(logged, `${message}. Only the Controller can let it start early (Start anyway).`);
+    }
+  }
 
   const next: Step =
     status === 'complete' || status === 'na'
@@ -153,6 +83,7 @@ export function setStepStatus(state: ClosureState, ctx: Ctx, ref: string, status
     oldValue: STEP_STATUS_LABEL[step.status],
     newValue: status === 'na' ? `N/A: ${naReason?.trim() ?? ''}` : STEP_STATUS_LABEL[status],
   });
+  s = afterStepChange(state, s, ctx, task.ref, isDone(step.status) && !isDone(status));
   return ok(s);
 }
 
@@ -238,7 +169,18 @@ export function reassignTask(state: ClosureState, ctx: Ctx, ref: string, ownerId
     oldValue: `${name(task.ownerId)} / ${name(task.backupId)} · reviewer ${name(task.reviewerId)}`,
     newValue: `${name(ownerId)} / ${name(backupId)} · reviewer ${name(reviewerId)}`,
   });
-  s = notify(s, ctx, [ownerId, backupId], `${name(ctx.by)} assigned ${ref} ${task.name} to you.`, `task:${ref}`);
+  const due = taskDue(period, task, state.holidays);
+  s = notice(s, ctx, {
+    code: 'N3',
+    to: [ownerId, ...(backupId === task.backupId ? [] : [backupId])],
+    taskRef: ref,
+    key: ctx.at,
+    title: `Assigned to you: ${ref}`,
+    text: `${taskLabel(task)} is now yours${ownerId === task.ownerId ? ' as backup' : ''}, due ${formatLong(due)}. Assigned by ${name(ctx.by)}.`,
+    link: `task:${ref}`,
+  });
+  if (ownerId !== task.ownerId)
+    s = notice(s, ctx, { code: 'N3', to: [task.ownerId], taskRef: ref, key: `${ctx.at}:old`, title: `Moved to ${name(ownerId)}: ${ref}`, text: `${taskLabel(task)} moved from you to ${name(ownerId)}.`, link: `task:${ref}` });
   return ok(s);
 }
 
@@ -267,7 +209,7 @@ export function submitForReview(state: ClosureState, ctx: Ctx, ref: string): Res
   if (!task.preparerSignedBy) return no(state, 'Sign off as preparer before submitting for review.');
   let s = setPeriod(state, withTask(period, ref, (t) => ({ ...t, submittedAt: ctx.at })));
   s = log(s, ctx, { action: 'Submitted for review', itemType: 'Task', item: ref, newValue: `To ${shortName(state.users, task.reviewerId)}` });
-  s = notify(s, ctx, [task.reviewerId], `${shortName(state.users, ctx.by)} submitted ${ref} ${task.name} for your review.`, `task:${ref}`);
+  s = notice(s, ctx, { code: 'N11', to: [task.reviewerId], taskRef: ref, key: ctx.at, title: `For your review: ${ref}`, text: `${shortName(state.users, ctx.by)} submitted ${taskLabel(task)} for your review.`, link: `task:${ref}` });
   return ok(s);
 }
 
@@ -286,7 +228,27 @@ export function signTaskAsReviewer(state: ClosureState, ctx: Ctx, ref: string): 
   if (!canReview(userById(state.users, ctx.by))) return no(state, 'Only the Controller, a reviewer or the CFO can sign as reviewer.');
   let s = setPeriod(state, withTask(period, ref, (t) => ({ ...t, reviewerSignedBy: ctx.by, reviewerSignedAt: ctx.today })));
   s = log(s, ctx, { action: 'Reviewer sign-off', itemType: 'Task', item: ref, newValue: `Reviewed by ${shortName(state.users, ctx.by)}` });
-  s = notify(s, ctx, [task.ownerId, task.preparerSignedBy], `${shortName(state.users, ctx.by)} signed off ${ref} ${task.name} as reviewer.`, `task:${ref}`);
+  s = notice(s, ctx, { code: 'N11', to: [task.ownerId, task.preparerSignedBy], taskRef: ref, key: ctx.at, title: `Reviewed: ${ref}`, text: `${shortName(state.users, ctx.by)} signed off ${taskLabel(task)} as reviewer.`, link: `task:${ref}` });
+  s = afterStepChange(state, s, ctx, ref, false);
+  return ok(s);
+}
+
+/** The reviewer sends a submitted task back to its preparer with a comment. */
+export function returnTask(state: ClosureState, ctx: Ctx, ref: string, comment: string): Result {
+  const refused = editPeriod(state, ctx, 'Return to preparer', ref);
+  if (refused) return refused;
+  const period = activePeriod(state);
+  const task = findTask(period, ref);
+  if (!task) return no(state, `Task ${ref} not found.`);
+  if (!task.submittedAt || task.reviewerSignedBy) return no(state, `${ref} is not waiting for review.`);
+  const user = userById(state.users, ctx.by);
+  if (ctx.by !== task.reviewerId && !isController(user)) return no(state, 'Only the reviewer or the Controller can return a task.');
+  if (!comment.trim()) return no(state, 'Say what needs fixing.');
+  const preparer = task.preparerSignedBy ?? task.ownerId;
+  const c: Comment = { id: nextId('c', ctx), linkedType: 'task', linkedId: ref, userId: ctx.by, text: `Returned: ${comment.trim()}`, mentions: [preparer], createdAt: ctx.at };
+  let s = setPeriod(state, { ...withTask(period, ref, (t) => ({ ...t, submittedAt: undefined, preparerSignedBy: undefined, preparerSignedAt: undefined })), comments: [...period.comments, c] });
+  s = log(s, ctx, { action: 'Returned by reviewer', itemType: 'Task', item: ref, newValue: comment.trim() });
+  s = notice(s, ctx, { code: 'N12', to: [preparer], taskRef: ref, key: ctx.at, title: `Returned: ${ref}`, text: `${shortName(state.users, ctx.by)} returned ${taskLabel(task)}: ${comment.trim()}`, link: `task:${ref}` });
   return ok(s);
 }
 
@@ -370,7 +332,15 @@ export function addComment(state: ClosureState, ctx: Ctx, linkedType: LinkedType
   s = log(s, ctx, { action: 'Comment', itemType: linkedType === 'rec' ? 'Account' : 'Task', item: linkedId, newValue: text.trim() });
   const where = linkedType === 'rec' ? `account ${linkedId}` : linkedId;
   const link = linkedType === 'rec' ? `rec:${linkedId}` : `task:${linkedId}`;
-  s = notify(s, ctx, mentions, `${shortName(state.users, ctx.by)} mentioned you on ${where}.`, link);
+  s = notice(s, ctx, {
+    code: 'N14',
+    to: mentions,
+    taskRef: linkedType === 'rec' ? undefined : linkedId,
+    key: comment.id,
+    title: `Mentioned on ${where}`,
+    text: `${shortName(state.users, ctx.by)} mentioned you on ${where}: ${text.trim()}`,
+    link,
+  });
   return ok(s);
 }
 
@@ -441,7 +411,7 @@ export function signRecAsReviewer(state: ClosureState, ctx: Ctx, account: string
   if (!canReview(userById(state.users, ctx.by))) return no(state, 'Only the Controller, a reviewer or the CFO can sign as reviewer.');
   let s = setPeriod(state, withRec(period, account, (r) => ({ ...r, reviewerId: ctx.by, dateReviewed: ctx.today })));
   s = log(s, ctx, { action: 'Reviewer sign-off', itemType: 'Account', item: account, newValue: `Reviewed by ${shortName(state.users, ctx.by)}` });
-  return ok(s);
+  return ok(lockNotice(state, s, ctx));
 }
 
 export interface TbLine {
@@ -504,7 +474,7 @@ export function addAccount(state: ClosureState, ctx: Ctx, account: { number: str
   if (state.accounts.some((a) => a.number === account.number)) return no(state, `Account ${account.number} already exists.`);
   const period = activePeriod(state);
   let s: ClosureState = { ...state, accounts: [...state.accounts, account].toSorted((a, b) => a.number.localeCompare(b.number)) };
-  if (period.status === 'open') s = setPeriod(s, { ...period, recs: [...period.recs, { accountNumber: account.number, glBalance: 0, supportBalance: null, openItems: '' }] });
+  if (period.status !== 'locked') s = setPeriod(s, { ...period, recs: [...period.recs, { accountNumber: account.number, glBalance: 0, supportBalance: null, openItems: '' }] });
   s = log(s, ctx, { action: 'Created', itemType: 'Account', item: account.number, newValue: `${account.name} (${account.category})` });
   return ok(s);
 }
@@ -519,6 +489,8 @@ export interface SetupInput {
   ownerId: string;
   isQuarterEnd: boolean;
   isYearEnd: boolean;
+  /** Needed when the change moves a published date. */
+  reason?: string | undefined;
 }
 
 export function saveSetup(state: ClosureState, ctx: Ctx, input: SetupInput): Result {
@@ -542,7 +514,7 @@ export function saveSetup(state: ClosureState, ctx: Ctx, input: SetupInput): Res
   if (period.isQuarterEnd !== input.isQuarterEnd || period.isYearEnd !== input.isYearEnd) p = syncScope(p, state);
   let s: ClosureState = { ...setPeriod(state, p), company: { ...state.company, name: input.companyName, materialityThreshold: input.threshold } };
   for (const [item, oldValue, newValue] of changes) s = log(s, ctx, { action: 'Setup changed', itemType: 'Setup', item, oldValue, newValue });
-  return ok(s);
+  return announced(state, s, ctx, input.reason);
 }
 
 /** Adds or removes the quarter-end / year-end tasks and steps to match the period's flags. */
@@ -560,7 +532,13 @@ function syncScope(period: Period, state: ClosureState): Period {
   return { ...period, tasks, steps };
 }
 
-export function saveHoliday(state: ClosureState, ctx: Ctx, holiday: Holiday, replacing?: string): Result {
+/** Sends the Dates changed / Task assigned notices a change after publishing needs, or refuses it without a reason. */
+function announced(before: ClosureState, after: ClosureState, ctx: Ctx, reason: string | undefined): Result {
+  const a = announceChanges(before, after, ctx, reason);
+  return a.error ? no(before, a.error) : ok(a.state);
+}
+
+export function saveHoliday(state: ClosureState, ctx: Ctx, holiday: Holiday, replacing?: string, reason?: string): Result {
   if (!isController(userById(state.users, ctx.by))) return no(state, 'Only the Controller can edit holidays.');
   const refused = editPeriod(state, ctx, 'Holiday', holiday.name);
   if (refused) return refused;
@@ -570,10 +548,10 @@ export function saveHoliday(state: ClosureState, ctx: Ctx, holiday: Holiday, rep
   const holidays = [...state.holidays.filter((h) => h.date !== replacing), { date: holiday.date, name: holiday.name.trim() }].toSorted((a, b) => a.date.localeCompare(b.date));
   let s: ClosureState = { ...state, holidays };
   s = log(s, ctx, { action: old ? 'Holiday edited' : 'Holiday added', itemType: 'Holiday', item: holiday.name.trim(), oldValue: old ? `${old.date} ${old.name}` : '', newValue: holiday.date });
-  return ok(s);
+  return announced(state, s, ctx, reason);
 }
 
-export function deleteHoliday(state: ClosureState, ctx: Ctx, date: string): Result {
+export function deleteHoliday(state: ClosureState, ctx: Ctx, date: string, reason?: string): Result {
   if (!isController(userById(state.users, ctx.by))) return no(state, 'Only the Controller can edit holidays.');
   const refused = editPeriod(state, ctx, 'Holiday', date);
   if (refused) return refused;
@@ -581,14 +559,14 @@ export function deleteHoliday(state: ClosureState, ctx: Ctx, date: string): Resu
   if (!old) return ok(state);
   let s: ClosureState = { ...state, holidays: state.holidays.filter((h) => h.date !== date) };
   s = log(s, ctx, { action: 'Holiday deleted', itemType: 'Holiday', item: old.name, oldValue: date });
-  return ok(s);
+  return announced(state, s, ctx, reason);
 }
 
 /**
  * Maps an owner role to people. Open tasks in the open period that the
  * role's old person held move to the new one.
  */
-export function setRoleAssignment(state: ClosureState, ctx: Ctx, role: string, primaryId: string, backupId: string): Result {
+export function setRoleAssignment(state: ClosureState, ctx: Ctx, role: string, primaryId: string, backupId: string, reason?: string): Result {
   if (!isController(userById(state.users, ctx.by))) return no(state, 'Only the Controller can change owners.');
   const refused = editPeriod(state, ctx, 'Owner mapping', role);
   if (refused) return refused;
@@ -617,7 +595,7 @@ export function setRoleAssignment(state: ClosureState, ctx: Ctx, role: string, p
     oldValue: `${shortName(state.users, old.primaryId)} / ${shortName(state.users, old.backupId)}`,
     newValue: `${shortName(state.users, primaryId)} / ${shortName(state.users, backupId)}`,
   });
-  return ok(s);
+  return announced(state, s, ctx, reason);
 }
 
 // Lock, unlock and roll forward
@@ -632,7 +610,15 @@ export function lockPeriod(state: ClosureState, ctx: Ctx): Result {
     return no(logged, `Cannot lock yet: ${readiness.blockers.join('; ')}.`);
   }
   let s = setPeriod(state, { ...period, status: 'locked', lockedBy: ctx.by, lockedAt: ctx.at });
-  s = log(s, ctx, { action: 'Locked', itemType: 'Period', item: formatMonthYear(period.monthEnd), oldValue: 'Open', newValue: 'Locked' });
+  s = log(s, ctx, { action: 'Locked', itemType: 'Period', item: formatMonthYear(period.monthEnd), oldValue: 'Published', newValue: 'Locked' });
+  s = notice(s, ctx, {
+    code: 'N15',
+    to: [...new Set([...period.tasks.map((t) => t.ownerId), ...state.users.filter((u) => u.role === 'CFO').map((u) => u.id)])],
+    title: `${periodName(period)} is locked`,
+    text: `${periodName(period)} is locked. Every task, reconciliation and sign-off is now read-only.`,
+    link: 'archive',
+    period: { ...period, status: 'locked' },
+  });
   return ok(s);
 }
 
@@ -644,8 +630,8 @@ export function unlockPeriod(state: ClosureState, ctx: Ctx, reason: string): Res
   }
   if (period.status !== 'locked') return no(state, 'This period is not locked.');
   if (!reason.trim()) return no(state, 'Give a reason for unlocking.');
-  let s = setPeriod(state, { ...period, status: 'open', lockedBy: undefined, lockedAt: undefined });
-  s = log(s, ctx, { action: 'Unlocked', itemType: 'Period', item: formatMonthYear(period.monthEnd), oldValue: 'Locked', newValue: `Open · reason: ${reason.trim()}` });
+  let s = setPeriod(state, { ...period, status: 'published', lockedBy: undefined, lockedAt: undefined });
+  s = log(s, ctx, { action: 'Unlocked', itemType: 'Period', item: formatMonthYear(period.monthEnd), oldValue: 'Locked', newValue: `Published · reason: ${reason.trim()}` });
   return ok(s);
 }
 
@@ -660,7 +646,7 @@ export function startNextClose(state: ClosureState, ctx: Ctx): Result {
   if (period.status !== 'locked') return no(state, `Lock ${formatMonthYear(period.monthEnd)} before starting the next close.`);
   const monthEnd = nextMonthEnd(period.monthEnd);
   if (state.periods.some((p) => p.monthEnd === monthEnd)) return no(state, `${formatMonthYear(monthEnd)} has already been started.`);
-  const next = buildPeriod({ monthEnd, ownerId: period.ownerId, taskTemplates: state.taskTemplates, stepTemplates: state.stepTemplates, accounts: state.accounts, roles: state.roles, users: state.users });
+  const next = buildPeriod({ monthEnd, ownerId: period.ownerId, taskTemplates: state.taskTemplates, stepTemplates: state.stepTemplates, accounts: state.accounts, roles: state.roles, users: state.users, dependencies: state.dependencies });
   // Opening GL balances come from the closing balances until a new trial balance is imported.
   const carried: Period = { ...next, recs: next.recs.map((r) => withGl(r, period.recs.find((x) => x.accountNumber === r.accountNumber)?.glBalance ?? 0)) };
   let s: ClosureState = { ...state, periods: [...state.periods, carried], activePeriodId: carried.id };
@@ -669,7 +655,7 @@ export function startNextClose(state: ClosureState, ctx: Ctx): Result {
     itemType: 'Period',
     item: formatMonthYear(monthEnd),
     periodId: carried.id,
-    newValue: `${carried.tasks.length} tasks · ${carried.steps.length} steps · ${carried.recs.length} accounts · target ${targetClose(carried, state.holidays)}`,
+    newValue: `Draft · ${carried.tasks.length} tasks · ${carried.steps.length} steps · ${carried.recs.length} accounts · target ${targetClose(carried, state.holidays)}`,
   });
   return ok(s);
 }
@@ -714,6 +700,7 @@ export function demoFinishClose(state: ClosureState, ctx: Ctx): Result {
   });
   let s = setPeriod(state, { ...period, steps, recs });
   s = log(s, ctx, { action: 'Demo shortcut', itemType: 'Period', item: formatMonthYear(period.monthEnd), newValue: `${n} step sign-offs and all open reconciliations completed (prototype only)` });
+  s = afterStepChange(state, s, ctx, '', false);
   return ok(s);
 }
 
@@ -905,10 +892,6 @@ export function moveStepTemplate(state: ClosureState, ctx: Ctx, ref: string, dir
 }
 
 // Session
-
-export function markNotificationsRead(state: ClosureState, userId: string): ClosureState {
-  return { ...state, notifications: state.notifications.map((n) => (n.userId === userId ? { ...n, read: true } : n)) };
-}
 
 /** The as-of date and close day used across the app, for a period. */
 export function closePosition(state: ClosureState, period: Period, today: string): { asOf: string; day: number } {

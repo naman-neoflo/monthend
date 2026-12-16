@@ -1,7 +1,13 @@
 import { taskDue } from './calendar';
+import { handoffs } from './handoff';
+import type { Handoff } from './handoff';
+import { isDone, rollUp, stepsOf } from './rollup';
+import type { TaskStatus } from './rollup';
 import type { Holiday, Period, Reconciliation, Step, StepStatus, Task } from './types';
 
-export type TaskStatus = 'not_started' | 'in_progress' | 'complete';
+export { isDone, rollUp, stepsOf };
+export type { TaskStatus };
+
 
 export const STEP_STATUS_LABEL: Record<StepStatus, string> = {
   not_started: 'Not started',
@@ -16,28 +22,12 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   complete: 'Complete',
 };
 
-export function isDone(status: StepStatus): boolean {
-  return status === 'complete' || status === 'na';
-}
-
-/**
- * A task's status rolls up from its steps: all Complete or N/A → Complete;
- * all Not Started → Not Started; anything else → In Progress.
- */
-export function rollUp(steps: readonly Pick<Step, 'status'>[]): TaskStatus {
-  if (steps.length > 0 && steps.every((s) => isDone(s.status))) return 'complete';
-  if (steps.every((s) => s.status === 'not_started')) return 'not_started';
-  return 'in_progress';
-}
 
 /** A step is overdue when it is not Complete or N/A and the as-of date is after its due date. */
 export function isOverdue(step: Pick<Step, 'status'>, due: string, asOf: string): boolean {
   return !isDone(step.status) && asOf > due;
 }
 
-export function stepsOf(period: Period, taskRef: string): Step[] {
-  return period.steps.filter((s) => s.taskRef === taskRef).toSorted((a, b) => a.sortOrder - b.sortOrder);
-}
 
 /** A step is waiting on a reviewer when it is done and nobody has reviewed it. */
 export function awaitingReview(step: Step): boolean {
@@ -53,9 +43,13 @@ export interface TaskView {
   total: number;
   overdueSteps: Step[];
   overdue: boolean;
+  /** Hand-off state and the inputs it waits for. */
+  handoff: Handoff;
 }
 
-export function taskView(period: Period, task: Task, holidays: readonly Holiday[], asOf: string): TaskView {
+const NO_HANDOFF: Handoff = { state: 'ready', waitsFor: [], open: [], feeds: [] };
+
+export function taskView(period: Period, task: Task, holidays: readonly Holiday[], asOf: string, handoff?: Handoff): TaskView {
   const steps = stepsOf(period, task.ref);
   const due = taskDue(period, task, holidays);
   const overdueSteps = steps.filter((s) => isOverdue(s, due, asOf));
@@ -68,11 +62,13 @@ export function taskView(period: Period, task: Task, holidays: readonly Holiday[
     total: steps.length,
     overdueSteps,
     overdue: overdueSteps.length > 0,
+    handoff: handoff ?? handoffs(period).get(task.ref) ?? NO_HANDOFF,
   };
 }
 
 export function taskViews(period: Period, holidays: readonly Holiday[], asOf: string): TaskView[] {
-  return period.tasks.toSorted((a, b) => a.sortOrder - b.sortOrder).map((t) => taskView(period, t, holidays, asOf));
+  const h = handoffs(period);
+  return period.tasks.toSorted((a, b) => a.sortOrder - b.sortOrder).map((t) => taskView(period, t, holidays, asOf, h.get(t.ref)));
 }
 
 export interface Tally {

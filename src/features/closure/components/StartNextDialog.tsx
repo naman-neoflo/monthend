@@ -36,7 +36,7 @@ export function StartNextDialog({ open, onClose }: { open: boolean; onClose: () 
           </Alert>
         ) : (
           <Typography variant="body2">
-            {`${tasks.length} tasks and ${steps.length} steps${flags.isQuarterEnd ? '' : ' (quarter-end task 7.4 left out)'}, ${state.accounts.length} accounts with opening GL from ${formatMonthYear(period.monthEnd)}. Month-end ${formatLong(monthEnd)}; Close Day 1 ${formatLong(dueDate(monthEnd, 1, state.holidays))}; target ${formatLong(dueDate(monthEnd, 5, state.holidays))}. ${formatMonthYear(period.monthEnd)} stays available, read-only.`}
+            {`${tasks.length} tasks and ${steps.length} steps${flags.isQuarterEnd ? '' : ' (quarter-end task 7.4 left out)'}, ${state.accounts.length} accounts with opening GL from ${formatMonthYear(period.monthEnd)}. Month-end ${formatLong(monthEnd)}; Close Day 1 ${formatLong(dueDate(monthEnd, 1, state.holidays))}; target ${formatLong(dueDate(monthEnd, 5, state.holidays))}. ${formatMonthYear(period.monthEnd)} stays available, read-only. The new close starts as a Draft: nobody else sees it and nothing is sent until you publish the calendar in Close calendar & setup.`}
           </Typography>
         )}
       </DialogContent>
@@ -59,7 +59,7 @@ export function StartNextDialog({ open, onClose }: { open: boolean; onClose: () 
             onClick={() => {
               if (run(`${formatMonthYear(monthEnd)} close started.`, startNextClose)) {
                 onClose();
-                void navigate(paths.dashboard);
+                void navigate(paths.setup);
               }
             }}
           >

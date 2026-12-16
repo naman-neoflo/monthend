@@ -87,6 +87,30 @@ export interface Task {
   preparerSignedAt?: string | undefined;
   reviewerSignedBy?: string | undefined;
   reviewerSignedAt?: string | undefined;
+  /** A due date the Controller set by hand; kept when holidays or month-end move. */
+  dueManual?: string | undefined;
+  manualReason?: string | undefined;
+  /** The Controller let work start before the inputs were done ("Start anyway"). */
+  startedEarly?: boolean | undefined;
+  overrideReason?: string | undefined;
+  /** A task this one waits for was reopened after work here began. */
+  inputChanged?: InputChange | undefined;
+}
+
+export interface InputChange {
+  at: string;
+  by: string;
+  predecessorRef: string;
+}
+
+/** When a predecessor counts as done: Complete, or Complete and reviewed. */
+export type DoneRule = 'complete' | 'reviewed';
+
+/** Finish-to-start: `taskRef` waits for `predecessorRef`. */
+export interface TaskDependency {
+  taskRef: string;
+  predecessorRef: string;
+  doneRule: DoneRule;
 }
 
 export interface Step {
@@ -158,13 +182,27 @@ export interface Comment {
   createdAt: string;
 }
 
+/** Draft: only the Controller sees it. Published: dates fixed and everyone told. */
+export type PeriodStatus = 'draft' | 'published' | 'locked';
+
+export interface Acknowledgement {
+  userId: string;
+  at: string;
+}
+
 export interface Period {
   id: string;
   monthEnd: string;
   /** Optional "status as-of date"; blank means today. */
   asOf: string | null;
   ownerId: string;
-  status: 'open' | 'locked';
+  status: PeriodStatus;
+  publishedAt?: string | undefined;
+  publishedBy?: string | undefined;
+  /** People who pressed "Got it" on the published calendar. */
+  acknowledgements: Acknowledgement[];
+  /** This period's copy of the hand-off map. */
+  dependencies: TaskDependency[];
   lockedBy?: string | undefined;
   lockedAt?: string | undefined;
   isQuarterEnd: boolean;
@@ -200,13 +238,55 @@ export interface AuditEvent {
   newValue: string;
 }
 
+/** Appendix B of add-on 1: every notice the app sends. */
+export type NoticeCode = 'N1' | 'N2' | 'N3' | 'N4' | 'N5' | 'N6' | 'N7' | 'N8' | 'N9' | 'N10' | 'N11' | 'N12' | 'N13' | 'N14' | 'N15';
+
 export interface Notification {
   id: string;
   userId: string;
+  code: NoticeCode;
+  periodId: string;
+  taskRef?: string | undefined;
   at: string;
+  title: string;
   text: string;
   link: string;
+  /** Event + task + person + date: the same notice is never stored twice. */
+  dedupeKey: string;
+  /** Also sent by email (at once, or in the morning digest). */
+  emailed: boolean;
   read: boolean;
+  readAt?: string | undefined;
+}
+
+/** An email the app would send. The prototype keeps them in an outbox instead. */
+export interface Email {
+  id: string;
+  userId: string;
+  to: string;
+  at: string;
+  /** A notice code, or "digest" for the morning email. */
+  kind: NoticeCode | 'digest';
+  subject: string;
+  lines: string[];
+  dedupeKey: string;
+  attachment?: { fileName: string; content: string } | undefined;
+}
+
+export interface NotificationPreference {
+  userId: string;
+  /** Notice types this person gets in the app only. */
+  emailOff: NoticeCode[];
+  digestTime: string;
+  timeZone: string;
+}
+
+export interface OutOfOffice {
+  id: string;
+  userId: string;
+  from: string;
+  to: string;
+  backupId: string;
 }
 
 export interface ClosureState {
@@ -224,6 +304,11 @@ export interface ClosureState {
   activePeriodId: string;
   audit: AuditEvent[];
   notifications: Notification[];
+  /** The template's hand-off map; each new period copies it. */
+  dependencies: TaskDependency[];
+  emails: Email[];
+  preferences: NotificationPreference[];
+  outOfOffice: OutOfOffice[];
 }
 
 /** Every change is stamped with who and when; the provider supplies both. */
@@ -234,4 +319,4 @@ export interface Ctx {
 }
 
 /** A change either returns the next state or a reason it was refused. */
-export type Result = { ok: true; state: ClosureState } | { ok: false; state: ClosureState; error: string };
+export type Result = { ok: true; state: ClosureState; info?: string | undefined } | { ok: false; state: ClosureState; error: string };

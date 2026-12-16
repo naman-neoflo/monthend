@@ -51,7 +51,7 @@ export function AppLayout() {
             <NotificationsMenu />
             {user && (
               <AccountMenu user={{ name: user.name, email: user.email, role: roleLabel(user.title, user.role) }}>
-                <ListSubheader>Switch profile</ListSubheader>
+                <ListSubheader>Demo mode · switch profile</ListSubheader>
                 {profiles.map((u) => (
                   <MenuItem
                     key={u.id}

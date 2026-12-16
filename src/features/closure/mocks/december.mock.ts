@@ -1,4 +1,4 @@
-import type { AuditEvent, Comment, Evidence, Notification } from '../model/types';
+import type { Acknowledgement, AuditEvent, Comment, Evidence } from '../model/types';
 import type { RecProgress, StepProgress, TaskPatch } from '../model/seed';
 
 /**
@@ -94,17 +94,17 @@ export const DEC_STEPS: StepProgress[] = [
   { ref: '2.4.1', status: 'complete', by: 'u-sokafor', on: '2027-01-05' },
   { ref: '2.4.2', status: 'complete', by: 'u-sokafor', on: '2027-01-05' },
   { ref: '2.4.3', status: 'in_progress', by: 'u-sokafor', on: '2027-01-05' },
-  { ref: '2.6.1', status: 'complete', by: 'u-jsmith', on: '2027-01-05', reviewer: 'u-apatel', reviewedOn: '2027-01-05' },
-  { ref: '2.6.2', status: 'complete', by: 'u-jsmith', on: '2027-01-05', reviewer: 'u-apatel', reviewedOn: '2027-01-05' },
-  { ref: '2.6.3', status: 'in_progress', by: 'u-jsmith', on: '2027-01-05' },
-  { ref: '2.6.4', status: 'in_progress', by: 'u-jsmith', on: '2027-01-05' },
+  { ref: '2.3.3', status: 'in_progress', by: 'u-dbrooks', on: '2027-01-05' },
+  { ref: '2.5.1', status: 'complete', by: 'u-sokafor', on: '2027-01-05', reviewer: 'u-apatel', reviewedOn: '2027-01-05' },
+  { ref: '2.5.2', status: 'complete', by: 'u-sokafor', on: '2027-01-05', reviewer: 'u-apatel', reviewedOn: '2027-01-05' },
+  { ref: '2.5.3', status: 'in_progress', by: 'u-sokafor', on: '2027-01-05' },
   { ref: '3.1.1', status: 'complete', by: 'u-jsmith', on: '2027-01-05', reviewer: 'u-apatel', reviewedOn: '2027-01-05' },
   { ref: '3.1.2', status: 'complete', by: 'u-jsmith', on: '2027-01-05', reviewer: 'u-apatel', reviewedOn: '2027-01-05' },
   { ref: '3.1.3', status: 'in_progress', by: 'u-jsmith', on: '2027-01-05' },
   { ref: '3.1.4', status: 'in_progress', by: 'u-jsmith', on: '2027-01-05' },
-  { ref: '3.5.1', status: 'complete', by: 'u-mgarcia', on: '2027-01-05', reviewer: 'u-apatel', reviewedOn: '2027-01-05' },
-  { ref: '3.5.2', status: 'in_progress', by: 'u-mgarcia', on: '2027-01-05' },
-  { ref: '3.5.3', status: 'in_progress', by: 'u-mgarcia', on: '2027-01-05' },
+  { ref: '3.2.1', status: 'complete', by: 'u-jsmith', on: '2027-01-05', reviewer: 'u-apatel', reviewedOn: '2027-01-05' },
+  { ref: '3.2.2', status: 'in_progress', by: 'u-jsmith', on: '2027-01-05' },
+  { ref: '3.2.3', status: 'in_progress', by: 'u-jsmith', on: '2027-01-05' },
   { ref: '4.1.1', status: 'in_progress', by: 'u-jsmith', on: '2027-01-05' },
   { ref: '4.1.2', status: 'in_progress', by: 'u-jsmith', on: '2027-01-05' },
 ];
@@ -180,9 +180,17 @@ export const AUDIT: AuditEvent[] = [
   { id: 'a-10', periodId: 'p-2026-12', at: '2027-01-05T10:40:00', userId: 'u-mgarcia', action: 'Comment', itemType: 'Task', item: '1.7', oldValue: '', newValue: 'Requested from vendor; expected today.' },
 ];
 
-export const NOTIFICATIONS: Notification[] = [
-  { id: 'n-1', userId: 'u-apatel', at: '2027-01-05T07:00:00', text: 'Daily digest: 13 tasks due today, 4 steps overdue.', link: 'dashboard', read: false },
-  { id: 'n-2', userId: 'u-apatel', at: '2027-01-05T10:40:00', text: 'M. Garcia replied on 1.7 Bank reconciliations.', link: 'task:1.7', read: false },
-  { id: 'n-3', userId: 'u-mgarcia', at: '2027-01-05T09:12:00', text: 'A. Patel mentioned you on 1.7 Bank reconciliations.', link: 'task:1.7', read: false },
-  { id: 'n-4', userId: 'u-mgarcia', at: '2027-01-05T07:00:00', text: 'Daily digest: 1 task overdue (1.7), 1 due tomorrow (3.5).', link: 'dashboard', read: false },
+/**
+ * Who pressed "Got it" on the December calendar. Dana Brooks (FP&A) has
+ * not confirmed yet.
+ */
+export const DEC_ACKS: Acknowledgement[] = [
+  { userId: 'u-pshah', at: '2026-12-22T10:14:00' },
+  { userId: 'u-jsmith', at: '2026-12-22T09:20:00' },
+  { userId: 'u-mgarcia', at: '2026-12-22T09:41:00' },
+  { userId: 'u-klee', at: '2026-12-22T11:02:00' },
+  { userId: 'u-rchen', at: '2026-12-22T11:30:00' },
+  { userId: 'u-lnguyen', at: '2026-12-22T13:05:00' },
+  { userId: 'u-sokafor', at: '2026-12-23T08:47:00' },
+  { userId: 'u-apatel', at: '2026-12-22T09:01:00' },
 ];

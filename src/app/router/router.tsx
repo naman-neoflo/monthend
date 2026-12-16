@@ -12,6 +12,8 @@ export const router = createBrowserRouter([
     errorElement: <RouteErrorPage />,
     children: [
       { path: paths.dashboard, lazy: async () => ({ Component: (await import('@/pages/dashboard/DashboardPage')).DashboardPage }) },
+      { path: paths.myTasks, lazy: async () => ({ Component: (await import('@/pages/my-tasks/MyTasksPage')).MyTasksPage }) },
+      { path: paths.notifications, lazy: async () => ({ Component: (await import('@/pages/notifications/NotificationsPage')).NotificationsPage }) },
       { path: paths.checklist, lazy: async () => ({ Component: (await import('@/pages/checklist/ChecklistPage')).ChecklistPage }) },
       { path: paths.task, lazy: async () => ({ Component: (await import('@/pages/task/TaskPage')).TaskPage }) },
       { path: paths.reconciliations, lazy: async () => ({ Component: (await import('@/pages/reconciliations/ReconciliationsPage')).ReconciliationsPage }) },

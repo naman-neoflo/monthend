@@ -7,6 +7,8 @@
  */
 export const paths = {
   dashboard: '/',
+  myTasks: '/my-tasks',
+  notifications: '/notifications',
   checklist: '/checklist',
   task: '/checklist/:ref',
   reconciliations: '/reconciliations',
