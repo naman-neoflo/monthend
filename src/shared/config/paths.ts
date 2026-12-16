@@ -1,0 +1,24 @@
+/**
+ * Every route the app has, as data.
+ *
+ * In shared rather than app because pages and features link to routes,
+ * and neither may import from app. Link with these, never a string
+ * literal, so renaming a route is one edit.
+ */
+export const paths = {
+  dashboard: '/',
+  checklist: '/checklist',
+  task: '/checklist/:ref',
+  reconciliations: '/reconciliations',
+  setup: '/setup',
+  template: '/setup/template',
+  archive: '/archive',
+  signIn: '/sign-in',
+} as const;
+
+export type AppPath = (typeof paths)[keyof typeof paths];
+
+/** A path with its `:param` segments filled in. */
+export function pathTo(path: AppPath, params: Record<string, string>): string {
+  return path.replaceAll(/:(\w+)/g, (_, key: string) => encodeURIComponent(params[key] ?? ''));
+}
