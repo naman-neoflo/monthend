@@ -61,8 +61,7 @@ export function ClosureProvider({ children }: { children: ReactNode }) {
       views,
       totals: tally(views),
       act,
-      signIn: (userId) => setState((s) => ({ ...s, currentUserId: userId })),
-      signOut: () => setState((s) => ({ ...s, currentUserId: '' })),
+      switchUser: (userId) => setState((s) => ({ ...s, currentUserId: userId })),
       switchPeriod: (id) => setState((s) => withPeriod(s, id)),
       markRead: () => setState((s) => markNotificationsRead(s, s.currentUserId)),
     };

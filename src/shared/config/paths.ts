@@ -13,7 +13,6 @@ export const paths = {
   setup: '/setup',
   template: '/setup/template',
   archive: '/archive',
-  signIn: '/sign-in',
 } as const;
 
 export type AppPath = (typeof paths)[keyof typeof paths];

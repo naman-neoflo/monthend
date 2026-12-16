@@ -24,8 +24,8 @@ export interface ClosureValue {
   totals: Tally;
   /** Runs a model change as the signed-in user and keeps the result, refused attempts' logs included. */
   act: <A extends unknown[]>(fn: Action<A>, ...args: A) => ActOutcome;
-  signIn: (userId: string) => void;
-  signOut: () => void;
+  /** Acts as another person from here on; the prototype has no sign-in. */
+  switchUser: (userId: string) => void;
   switchPeriod: (id: string) => void;
   markRead: () => void;
 }

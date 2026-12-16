@@ -23,7 +23,7 @@ export function initialState(): ClosureState {
   return {
     company: COMPANY,
     users: USERS,
-    currentUserId: '',
+    currentUserId: 'u-apatel',
     roles: ROLES,
     holidays: HOLIDAYS,
     phases: PHASES,

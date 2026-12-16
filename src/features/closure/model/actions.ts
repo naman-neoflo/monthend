@@ -88,7 +88,7 @@ function editPeriod(state: ClosureState, ctx: Ctx, what: string, item: string): 
     const logged = log(state, ctx, { action: 'Edit refused', itemType: 'Period', item, newValue: `${what}: ${formatMonthYear(period.monthEnd)} is locked` });
     return no(logged, `${formatMonthYear(period.monthEnd)} is locked. Unlock it before making changes.`);
   }
-  if (!userById(state.users, ctx.by)?.active) return no(state, 'Sign in to make changes.');
+  if (!userById(state.users, ctx.by)?.active) return no(state, 'Pick an active profile to make changes.');
   return null;
 }
 

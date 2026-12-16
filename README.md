@@ -9,13 +9,12 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints and sign in. Any demo user works: Anita Patel (Controller) sees everything.
+Open the URL Vite prints. There is no sign-in: you start as Anita Patel (Controller), and the account menu (the avatar, top right) lists every profile to switch to.
 
 ## Screens
 
 | Route | Screen |
 | --- | --- |
-| `/sign-in` | Email and password, or simulated Microsoft / Google SSO, as a demo user |
 | `/` | Close dashboard: KPIs, close timeline, progress by phase, overdue, due today |
 | `/checklist` | Every task by phase, with filters (`?mine=1`, `?overdue=1`, `?due=YYYY-MM-DD`) and steps inline |
 | `/checklist/:ref` | Task detail: steps, workpaper notes, preparer and reviewer sign-off, evidence, @mention comments, reassign |
@@ -37,6 +36,6 @@ Open the URL Vite prints and sign in. Any demo user works: Anita Patel (Controll
 
 Real in the browser: every rule above, the Excel workbook (4 sheets), the audit CSV, the close pack zip, TB import from CSV or .xlsx, and uploaded evidence files (kept in memory and included in the close pack).
 
-Mock: sign-in and SSO (no identity provider), notifications (shown in the bell only, no email), the seeded sample evidence (listed, but with no file content), and Export dashboard (prints to PDF from the browser).
+Mock: identity (no sign-in; the account menu switches profile), notifications (shown in the bell only, no email), the seeded sample evidence (listed, but with no file content), and Export dashboard (prints to PDF from the browser).
 
 Business rules live in `src/features/closure/model/`, sample data in `src/features/closure/mocks/`.

@@ -5,13 +5,8 @@ import { paths } from '@/shared/config/paths';
 import { RouteErrorPage } from '../errors/RouteErrorPage';
 import { AppLayout } from '../layout/AppLayout';
 
-/** Every route, each page loaded on demand. Sign-in sits outside the shell. */
+/** Every route, each page loaded on demand. There is no sign-in: the account menu switches profile. */
 export const router = createBrowserRouter([
-  {
-    path: paths.signIn,
-    errorElement: <RouteErrorPage />,
-    lazy: async () => ({ Component: (await import('@/pages/sign-in/SignInPage')).SignInPage }),
-  },
   {
     element: <AppLayout />,
     errorElement: <RouteErrorPage />,
