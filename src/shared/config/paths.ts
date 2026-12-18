@@ -8,13 +8,18 @@
 export const paths = {
   dashboard: '/',
   myTasks: '/my-tasks',
-  notifications: '/notifications',
   checklist: '/checklist',
-  task: '/checklist/:ref',
-  reconciliations: '/reconciliations',
-  setup: '/setup',
-  template: '/setup/template',
-  archive: '/archive',
+  suggestions: '/checklist/suggestions',
+  dataInbox: '/data-inbox',
+  finalReview: '/final-review',
+  balanceSheet: '/reports/balance-sheet',
+  profitLoss: '/reports/profit-and-loss',
+  runs: '/runs',
+  auditLogs: '/audit-logs',
+  settings: '/settings',
+  review: '/review/:taskId',
+  notifications: '/notifications',
+  shared: '/shared',
 } as const;
 
 export type AppPath = (typeof paths)[keyof typeof paths];

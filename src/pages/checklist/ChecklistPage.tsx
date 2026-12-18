@@ -1,4 +1,4 @@
-import { ChecklistScreen } from '@/features/closure';
+import { ChecklistScreen } from '@/features/close';
 
 export function ChecklistPage() {
   return <ChecklistScreen />;

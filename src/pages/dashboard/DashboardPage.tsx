@@ -1,4 +1,4 @@
-import { DashboardScreen } from '@/features/closure';
+import { DashboardScreen } from '@/features/close';
 
 export function DashboardPage() {
   return <DashboardScreen />;

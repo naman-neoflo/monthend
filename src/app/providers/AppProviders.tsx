@@ -1,7 +1,7 @@
 import { NeofloThemeProvider, SnackbarProvider } from '@neofloai/atoms';
 import type { ReactNode } from 'react';
 
-import { ClosureProvider } from '@/features/closure';
+import { CloseProvider } from '@/features/close';
 
 /**
  * Every app-wide provider, in one place: the theme outermost, then
@@ -12,7 +12,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <NeofloThemeProvider defaultMode="light">
       <SnackbarProvider>
-        <ClosureProvider>{children}</ClosureProvider>
+        <CloseProvider>{children}</CloseProvider>
       </SnackbarProvider>
     </NeofloThemeProvider>
   );

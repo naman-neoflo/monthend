@@ -1,4 +1,4 @@
-import { NotificationsScreen } from '@/features/closure';
+import { NotificationsScreen } from '@/features/close';
 
 export function NotificationsPage() {
   return <NotificationsScreen />;

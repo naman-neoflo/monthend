@@ -1,21 +1,9 @@
-import {
-  Box,
-  Drawer,
-  List,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
-  NAVBAR_HEIGHT_PX,
-  NeofloLogo,
-  Stack,
-  Tooltip,
-  Typography,
-} from '@neofloai/atoms';
+import { Badge, Box, Drawer, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader, NAVBAR_HEIGHT_PX, NeofloLogo, Stack, Tooltip, Typography } from '@neofloai/atoms';
 import type { DrawerProps, SidebarResizeHandleProps, TooltipProps } from '@neofloai/atoms';
 import type { ReactNode } from 'react';
 import { Link, matchPath, useLocation } from 'react-router';
 
-import { NAV_ITEMS } from './navigation';
+import type { NavGroup } from './navigation';
 
 const RAIL_INSET_PX = 12;
 const BRAND_INSET_PX = 20;
@@ -23,79 +11,59 @@ const LOGO_PX = 16;
 const NAV_GLYPH_PX = 16;
 
 interface AppRailProps {
-  /** The docked rail, from `useSidebarToggle().dockProps`. */
+  groups: readonly NavGroup[];
+  /** Open task count on My tasks. */
+  taskCount: number;
+  /** "NOVEMBER 2026", over the groups. */
+  periodText: string;
   dockProps?: DrawerProps;
   resizeHandleProps?: SidebarResizeHandleProps;
   resizeTooltipProps?: Omit<TooltipProps, 'children'>;
-  /** The floating peek, from `useSidebarToggle().peekProps`. Takes the place of `dockProps`. */
   peekProps?: DrawerProps;
   onNavigate?: () => void;
-  /** The rail's footer, under the nav: the period card. */
   footer?: ReactNode;
 }
 
 /**
- * The app's sidebar: the mark, one row per page, and the footer — the
- * workspace switcher — on the bottom edge.
- *
- * Rendered twice by the layout — docked, and as the peek that floats in
- * while the rail is hidden — so it takes whichever props it was handed.
+ * The sidebar: the mark, the period, the grouped rows and the person card
+ * at the foot. Rendered twice by the layout, docked and as the peek.
  */
-export function AppRail({
-  dockProps,
-  resizeHandleProps,
-  resizeTooltipProps,
-  peekProps,
-  onNavigate,
-  footer,
-}: AppRailProps) {
+export function AppRail({ groups, taskCount, periodText, dockProps, resizeHandleProps, resizeTooltipProps, peekProps, onNavigate, footer }: AppRailProps) {
   const { pathname } = useLocation();
-
   const contents = (
     <>
       {!peekProps && (
-        <Box
-          sx={{
-            height: NAVBAR_HEIGHT_PX.sm,
-            flexShrink: 0,
-            display: 'flex',
-            alignItems: 'center',
-            px: `${BRAND_INSET_PX}px`,
-            color: 'text.primary',
-          }}
-        >
+        <Box sx={{ height: NAVBAR_HEIGHT_PX.sm, flexShrink: 0, display: 'flex', alignItems: 'center', px: `${BRAND_INSET_PX}px`, color: 'text.primary' }}>
           <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
             <NeofloLogo variant="mark" size={LOGO_PX} />
             <Typography variant="body1" sx={{ fontWeight: 600 }}>
-              Month End Closure
+              Month-end close
             </Typography>
           </Stack>
         </Box>
       )}
-      {/* The nav takes the slack, which holds the footer on the bottom edge. */}
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: `${RAIL_INSET_PX}px` }}>
-        <List variant="nav" component="nav" aria-label="Main">
-          {NAV_ITEMS.map(({ label, path, Icon, nested }) => {
-            const selected = matchPath({ path, end: !nested }, pathname) !== null;
-            return (
-              <ListItemButton
-                key={path}
-                component={Link}
-                to={path}
-                selected={selected}
-                aria-current={selected ? 'page' : undefined}
-                onClick={onNavigate}
-              >
-                <ListItemIcon>
-                  <Icon size={NAV_GLYPH_PX} />
-                </ListItemIcon>
-                <ListItemText primary={label} />
-              </ListItemButton>
-            );
-          })}
-        </List>
+        <Typography variant="caption" color="text.secondary" sx={{ px: 1, letterSpacing: 1 }}>
+          {periodText}
+        </Typography>
+        {groups.map((g) => (
+          <List key={g.label} variant="nav" component="nav" aria-label={g.label} subheader={<ListSubheader>{g.label}</ListSubheader>}>
+            {g.items.map(({ label, path, Icon, nested, count }) => {
+              const selected = matchPath({ path, end: !nested }, pathname) !== null;
+              return (
+                <ListItemButton key={path} component={Link} to={path} selected={selected} aria-current={selected ? 'page' : undefined} onClick={onNavigate}>
+                  <ListItemIcon>
+                    <Icon size={NAV_GLYPH_PX} />
+                  </ListItemIcon>
+                  <ListItemText primary={label} />
+                  {count && taskCount > 0 && <Badge badgeContent={taskCount} color="primary" sx={{ mr: 1.5 }} />}
+                </ListItemButton>
+              );
+            })}
+          </List>
+        ))}
       </Box>
-      {footer}
+      {footer && <Box sx={{ p: `${RAIL_INSET_PX}px` }}>{footer}</Box>}
     </>
   );
 
@@ -106,7 +74,6 @@ export function AppRail({
       </Drawer>
     );
   }
-
   return (
     <Drawer variant="permanent" size="sm" {...dockProps}>
       {contents}
