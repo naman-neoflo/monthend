@@ -2,7 +2,7 @@ import { Alert, Box, Button, Card, CardContent, Dialog, DialogActions, DialogCon
 import { DownloadSimpleIcon, KanbanIcon, MagnifyingGlassIcon, PlusIcon, SparkleIcon, TableIcon } from '@neofloai/atoms/icons';
 import { surface } from '@neofloai/atoms/tokens';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 
 import { paths } from '@/shared/config/paths';
 import { downloadBytes } from '@/shared/lib/download';
@@ -10,7 +10,7 @@ import { modeColor } from '@/shared/lib/modeColor';
 
 import { addManagerPoint, buildChecklist, release, setPointStatus } from '../model/actions';
 import { bdLabel } from '../model/calendar';
-import { accountAmount, accountOf, backupFor, countPoints, mainReleased, managedTeams, nameOf, periodLabel, preReleased, teamName, visibleTasks } from '../model/close';
+import { accountAmount, accountOf, backupFor, bdNow, countPoints, isOverdue, pointDone, mainReleased, managedTeams, nameOf, periodLabel, preReleased, teamName, visibleTasks } from '../model/close';
 import { checklistWorkbook } from '../model/exports';
 import type { ChecklistPoint, CloseTask, PointStatus } from '../model/types';
 import { useClose } from '../state/useClose';
@@ -79,8 +79,12 @@ export function ChecklistScreen() {
   const navigate = useNavigate();
   const { success, error } = useSnackbar();
   const [view, setView] = useState<'table' | 'board'>('table');
+  const [params, setParams] = useSearchParams();
+  const team = params.get('team') ?? '';
+  const late = params.get('due') === 'overdue';
+  const keyOnly = params.get('kc') === '1';
   const [area, setArea] = useState('all');
-  const [status, setStatus] = useState('all');
+  const [status, setStatus] = useState(params.get('status') ?? 'all');
   const [owner, setOwner] = useState('all');
   const [q, setQ] = useState('');
   const [shown, setShown] = useState(50);
@@ -95,8 +99,13 @@ export function ChecklistScreen() {
   const areas = [...new Set(rows.map((r) => r.task.area))].toSorted();
   const owners = [...new Set(rows.map((r) => r.task.makerId))].toSorted((a, b) => nameOf(state, a).localeCompare(nameOf(state, b)));
   const needle = q.trim().toLowerCase();
-  const filtered = rows.filter((r) => (area === 'all' || r.task.area === area) && (status === 'all' || r.point.status === status) && (owner === 'all' || r.task.makerId === owner) && (!needle || `${r.task.account} ${accountOf(state, r.task.account)?.name ?? ''} ${r.point.text} ${r.task.title}`.toLowerCase().includes(needle)));
-  const c = countPoints(rows.map((r) => r.point));
+  const bd = bdNow(state, period);
+  const linkedTeam = state.teams.find((x) => x.id === team)?.name;
+  const linked = [linkedTeam && `Team: ${linkedTeam}`, late && 'Overdue only', keyOnly && 'Key controls only'].filter(Boolean).join(' · ');
+  const clearLinked = () => setParams({});
+  const filtered = rows.filter((r) => (!team || r.task.team === team) && (!late || (isOverdue(r.task, bd) && !pointDone(r.point))) && (!keyOnly || r.task.keyControl) && (area === 'all' || r.task.area === area) && (status === 'all' || r.point.status === status) && (owner === 'all' || r.task.makerId === owner) && (!needle || `${r.task.account} ${accountOf(state, r.task.account)?.name ?? ''} ${r.point.text} ${r.task.title}`.toLowerCase().includes(needle)));
+  // Tiles count what the linked filter (team, overdue, key controls) scopes to.
+  const c = countPoints(rows.filter((r) => (!team || r.task.team === team) && (!late || (isOverdue(r.task, bd) && !pointDone(r.point))) && (!keyOnly || r.task.keyControl)).map((r) => r.point));
   const pending = period.suggestions.filter((s) => s.decision === 'Pending').length;
   const canEdit = (t: CloseTask) => (t.makerId === user.id || backups.includes(t.makerId)) && period.status !== 'Locked' && (t.review === 'Open' || t.review === 'Sent back' || t.review === 'Reopened');
   const change = (r: Row, s: PointStatus) => {
@@ -163,21 +172,33 @@ export function ChecklistScreen() {
       )}
       <Grid container spacing={2}>
         <Grid size={{ xs: 6, md: 2.4 }}>
-          <StatTile label="Total points" value={c.total} />
+          <StatTile label="Total points" value={c.total} onClick={() => setStatus('all')} />
         </Grid>
         <Grid size={{ xs: 6, md: 2.4 }}>
-          <StatTile label="Completed" value={c.completed} tone="success" />
+          <StatTile label="Completed" value={c.completed} tone="success" onClick={() => setStatus('Completed')} />
         </Grid>
         <Grid size={{ xs: 6, md: 2.4 }}>
-          <StatTile label="In process" value={c.inProcess} tone="info" />
+          <StatTile label="In process" value={c.inProcess} tone="info" onClick={() => setStatus('In process')} />
         </Grid>
         <Grid size={{ xs: 6, md: 2.4 }}>
-          <StatTile label="Not started" value={c.notStarted} />
+          <StatTile label="Not started" value={c.notStarted} onClick={() => setStatus('Not started')} />
         </Grid>
         <Grid size={{ xs: 12, md: 2.4 }}>
-          <StatTile label="Not applicable" value={c.na} />
+          <StatTile label="Not applicable" value={c.na} onClick={() => setStatus('Not applicable')} />
         </Grid>
       </Grid>
+      {linked && (
+        <Alert
+          severity="info"
+          action={
+            <Button size="sm" variant="secondary" appearance="text" onClick={clearLinked}>
+              Show all
+            </Button>
+          }
+        >
+          {`Showing ${linked}.`}
+        </Alert>
+      )}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ alignItems: { md: 'flex-end' } }}>
         <ToggleButtonGroup appearance="segmented" exclusive value={view} onChange={(_, v: unknown) => (v === 'table' || v === 'board' ? setView(v) : undefined)} aria-label="View">
           <ToggleButton value="table" aria-label="Table">

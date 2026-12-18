@@ -64,3 +64,25 @@ export function durationText(ms: number): string {
   if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))}s`;
   return `${Math.round(ms / 60_000)}m`;
 }
+
+/** Props that make a whole card act as a button: click, Enter or Space. */
+export function clickable(onClick: (() => void) | undefined, label: string) {
+  if (!onClick) return {};
+  return {
+    onClick,
+    role: 'button',
+    tabIndex: 0,
+    'aria-label': label,
+    onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onClick();
+      }
+    },
+  };
+}
+
+/** The pointer and hover lift for a card made clickable with `clickable`. */
+export function clickSx(onClick: (() => void) | undefined) {
+  return onClick ? { cursor: 'pointer', transition: 'box-shadow 120ms, transform 120ms', '&:hover': { boxShadow: 3, transform: 'translateY(-1px)' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } } : {};
+}

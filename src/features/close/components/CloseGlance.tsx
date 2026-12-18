@@ -1,12 +1,19 @@
 import { Box, Divider, Stack, Step, StepLabel, Stepper, Typography } from '@neofloai/atoms';
 import { surface } from '@neofloai/atoms/tokens';
+import { useNavigate } from 'react-router';
+
+import { paths } from '@/shared/config/paths';
 
 import { modeColor } from '@/shared/lib/modeColor';
 
 import { bdNow, periodTotals, stages } from '../model/close';
 import { bdLabel } from '../model/calendar';
 import { useClose } from '../state/useClose';
+import { clickable, clickSx } from './display';
 import { ProgressRing } from './ProgressRing';
+
+/** Where each stage of the close is worked. */
+const STAGE_TO = [paths.dataInbox, paths.suggestions, paths.checklist, paths.myTasks, paths.finalReview, paths.finalReview] as const;
 
 /** The right rail: progress ring, the six stages and the one-line principle. */
 export function CloseGlance() {
@@ -15,12 +22,14 @@ export function CloseGlance() {
   const pct = t.total ? (t.done / t.total) * 100 : 0;
   const { list, active } = stages(state, period);
   const done = period.status === 'Locked';
+  const navigate = useNavigate();
+  const go = (to: string) => () => void navigate(to);
   return (
     <Stack spacing={3} component="aside" aria-label="Close at a glance">
       <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: 1 }}>
         Close at a glance
       </Typography>
-      <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+      <Stack direction="row" spacing={2} {...clickable(go(paths.checklist), 'Open the checklist')} sx={{ alignItems: 'center', borderRadius: 2, p: 1, m: -1, ...clickSx(go(paths.checklist)) }}>
         <ProgressRing value={pct} caption={bdLabel(Math.max(-3, Math.min(6, bdNow(state, period))))} color={pct >= 100 ? 'success' : 'primary'} />
         <Stack spacing={0.5}>
           <Typography variant="body1">
@@ -38,7 +47,7 @@ export function CloseGlance() {
       <Stepper activeStep={-1} orientation="vertical">
         {list.map((s, i) => (
           <Step key={s.label} completed={s.done || done} active={i === active}>
-            <StepLabel optional={<Typography variant="caption" color="text.secondary">{s.detail}</Typography>}>{s.label}</StepLabel>
+            <StepLabel {...clickable(go(STAGE_TO[i] ?? paths.dashboard), `${s.label}: open`)} sx={{ borderRadius: 1, ...clickSx(go(paths.checklist)) }} optional={<Typography variant="caption" color="text.secondary">{s.detail}</Typography>}>{s.label}</StepLabel>
           </Step>
         ))}
       </Stepper>

@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 
 import { modeColor } from '@/shared/lib/modeColor';
 
+import { clickable, clickSx } from './display';
+
 const TONE = {
   default: undefined,
   success: text.success[3],
@@ -15,10 +17,10 @@ const TONE = {
 export type Tone = keyof typeof TONE;
 
 /** One figure with its label, as the tiles across the top of a screen. */
-export function StatTile({ value, label, hint, tone = 'default' }: { value: ReactNode; label: string; hint?: ReactNode; tone?: Tone }) {
+export function StatTile({ value, label, hint, tone = 'default', onClick }: { value: ReactNode; label: string; hint?: ReactNode; tone?: Tone; onClick?: () => void }) {
   const ink = TONE[tone];
   return (
-    <Card component="section" sx={{ height: '100%' }}>
+    <Card component="section" {...clickable(onClick, label)} sx={{ height: '100%', ...clickSx(onClick) }}>
       <CardContent>
         {hint !== undefined && (
           <Typography variant="body2" color="text.secondary">

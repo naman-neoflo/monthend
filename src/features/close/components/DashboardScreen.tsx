@@ -13,18 +13,20 @@ import { answer, needsYou } from '../model/insights';
 import type { Answer, CardAction, NeedCard } from '../model/insights';
 import { useClose } from '../state/useClose';
 import { CloseGlance } from './CloseGlance';
-import { greeting } from './display';
+import { clickable, clickSx, greeting } from './display';
 import { StatTile } from './StatTile';
 
 const CHIPS = ['Who is behind?', 'Show variances above threshold', 'Compare with last month', 'What waits for review?', 'Are we ready to lock?'];
 
 function TeamTile({ row }: { row: TeamRow }) {
   const { state } = useClose();
+  const navigate = useNavigate();
+  const open = () => void navigate(`${paths.checklist}?team=${row.team.id}`);
   const owner = state.users.find((u) => u.id === row.team.ownerId);
   const pct = row.total ? (row.done / row.total) * 100 : 0;
   const tag = row.status === 'Done' ? <Tag size="sm" variant="success" icon={<CheckIcon />} label="Done" /> : row.status === 'Behind' ? <Tag size="sm" variant="warning" icon={<ClockIcon />} label="Behind" /> : <Tag size="sm" variant="success" appearance="outline" icon={<CheckIcon />} label="On track" />;
   return (
-    <Card component="article" sx={{ height: '100%', ...(row.status === 'Behind' ? { outline: '1px solid', outlineColor: 'warning.main' } : {}) }}>
+    <Card component="article" {...clickable(open, `Open the ${row.team.name} checklist`)} sx={{ height: '100%', ...clickSx(open), ...(row.status === 'Behind' ? { outline: '1px solid', outlineColor: 'warning.main' } : {}) }}>
       <CardContent>
         <Stack spacing={1.5}>
           <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
@@ -203,6 +205,7 @@ function MyWork() {
  */
 export function DashboardScreen() {
   const { state, period, user } = useClose();
+  const navigate = useNavigate();
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
   const t = periodTotals(state, period);
@@ -246,16 +249,16 @@ export function DashboardScreen() {
               <Typography variant="body1">{`Here is where the close stands. ${period.tbLoads.some((l) => l.source === 'ERP refresh') ? 'The BD+4 trial balance refresh has run.' : 'The trial balance refresh runs automatically on BD+4.'}`}</Typography>
               <Grid container spacing={2}>
                 <Grid size={{ xs: 6, lg: 3 }}>
-                  <StatTile label="Complete" value={`${pct}%`} hint={`${t.done} of ${t.total} points`} />
+                  <StatTile label="Complete" value={`${pct}%`} hint={`${t.done} of ${t.total} points`} onClick={() => void navigate(paths.checklist)} />
                 </Grid>
                 <Grid size={{ xs: 6, lg: 3 }}>
-                  <StatTile label="Overdue" value={t.overdue} hint={`${t.escalatedToController} escalated to ${user.role === 'Controller' ? 'you' : nameOf(state, 'mchen')}`} tone={t.overdue ? 'error' : 'default'} />
+                  <StatTile label="Overdue" value={t.overdue} hint={`${t.escalatedToController} escalated to ${user.role === 'Controller' ? 'you' : nameOf(state, 'mchen')}`} tone={t.overdue ? 'error' : 'default'} onClick={() => void navigate(`${paths.checklist}?due=overdue`)} />
                 </Grid>
                 <Grid size={{ xs: 6, lg: 3 }}>
-                  <StatTile label="Open findings" value={findings.filter((x) => !x.resolved).length} hint={`${findings.filter((x) => x.resolved).length} of ${findings.length} resolved`} />
+                  <StatTile label="Open findings" value={findings.filter((x) => !x.resolved).length} hint={`${findings.filter((x) => x.resolved).length} of ${findings.length} resolved`} onClick={() => void navigate(paths.finalReview)} />
                 </Grid>
                 <Grid size={{ xs: 6, lg: 3 }}>
-                  {user.role === 'Internal audit' ? <StatTile label="Key controls" value={`${kc.filter(isApproved).length} of ${kc.length}`} hint="key control tasks approved" /> : <StatTile label="Forecast" value={bdLabel(f.bd)} hint={`${f.likely}% likely`} tone={f.bd <= 5 ? 'success' : 'error'} />}
+                  {user.role === 'Internal audit' ? <StatTile label="Key controls" value={`${kc.filter(isApproved).length} of ${kc.length}`} hint="key control tasks approved" onClick={() => void navigate(`${paths.checklist}?kc=1`)} /> : <StatTile label="Forecast" value={bdLabel(f.bd)} hint={`${f.likely}% likely`} tone={f.bd <= 5 ? 'success' : 'error'} onClick={() => void navigate(paths.finalReview)} />}
                 </Grid>
               </Grid>
             </Stack>
