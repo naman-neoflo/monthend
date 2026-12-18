@@ -2,6 +2,8 @@ import { addDays, isWorkingDay, workday, workingDaysBetween } from '@/shared/lib
 
 import type { Holiday } from './types';
 
+export { addDays };
+
 /** Every holiday date that applies to the close (company-wide or for a company in it). */
 export function holidaySet(holidays: readonly Holiday[]): Set<string> {
   return new Set(holidays.map((h) => h.date));
@@ -95,3 +97,4 @@ export function addMinutes(at: string, minutes: number): string {
   const d = new Date(clockMs(at) + minutes * 60_000);
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
 }
+

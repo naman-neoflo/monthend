@@ -3,7 +3,6 @@ import {
   decideSuggestion,
   postMessage,
   pullTb,
-  receiveFile,
   release,
   reminderSweep,
 } from '../model/actions';
@@ -11,11 +10,11 @@ import type { CloseState, CloseTask, Evidence, JobRun, Period, PointStatus, Resu
 import { addMinutes } from '../model/calendar';
 import { needsSecondSignoff, secondSigner, SYSTEM_ID } from '../model/close';
 import { RULES } from '../model/rules';
-import { digest, withAudit } from '../model/records';
+import { digest, numberRuns, withAudit } from '../model/records';
 import { monthActivity } from '../model/statements';
 import { ACCOUNTS, BUDGET, ERP_ACCOUNT_COUNT, HISTORY, NEW_ACCOUNT_CODES, NOV_TB, OCT_MONTH, OCT_TB, OPEN_ITEMS } from '../mocks/accounts.mock';
 import { COMPANIES, HOLIDAYS, TEAMS, USERS } from '../mocks/people.mock';
-import { APPROVALS, COMPANY_NAME, CONNECTIONS, FINDINGS, HEADCOUNT, SCHEDULES, SCOPE, THRESHOLDS, UK02_SCHEDULE, UPLOADS } from '../mocks/settings.mock';
+import { APPROVALS, COMPANY_NAME, CONNECTIONS, FINDINGS, HEADCOUNT, SCHEDULES, THRESHOLDS, UPLOADS } from '../mocks/settings.mock';
 import { TEMPLATE } from '../mocks/template.mock';
 
 /** The demo clock starts here: BD+3, Thursday December 3, 2026, 8:30 AM. */
@@ -55,7 +54,6 @@ function erpData() {
 function base(): CloseState {
   return {
     companyName: COMPANY_NAME,
-    scope: SCOPE,
     users: USERS,
     teams: TEAMS,
     companies: COMPANIES,
@@ -136,20 +134,18 @@ const PLAN: Record<string, [string, 'ap' | 'ap2' | 'sb' | 'op']> = {
   'AP-01': ['CC', 'ap'], 'AP-02': ['CCC', 'ap'], 'AP-03': ['CC', 'sb'], 'AP-04': ['CC', 'sb'], 'AP-05': ['CCC', 'ap'], 'AP-06': ['CCC', 'ap'], 'AP-07': ['CI', 'op'], 'AP-08': ['CC', 'ap'], 'AP-09': ['CC', 'ap'], 'AP-10': ['NNN', 'op'],
   'PAY-01': ['CCC', 'ap'], 'PAY-02': ['CC', 'ap'], 'PAY-03': ['CC', 'ap'], 'PAY-04': ['CC', 'ap'], 'PAY-05': ['CC', 'ap'], 'PAY-06': ['CC', 'ap'],
   'TRS-01': ['IN', 'op'], 'TRS-02': ['CC', 'ap'], 'TRS-03': ['CC', 'ap'], 'TRS-04': ['CC', 'ap'], 'TRS-05': ['CC', 'sb'], 'TRS-06': ['A', 'ap'],
-  'IC-01': ['CI', 'op'], 'IC-02': ['CCI', 'op'], 'IC-03': ['CN', 'op'], 'IC-04': ['CC', 'sb'], 'IC-05': ['A', 'ap'], 'IC-06': ['NN', 'op'],
   'TAX-01': ['CCCC', 'sb'], 'TAX-02': ['CCC', 'ap'], 'TAX-03': ['INN', 'op'], 'TAX-04': ['INN', 'op'], 'TAX-05': ['NNN', 'op'],
   'GL-01': ['A', 'ap'], 'GL-02': ['CCCCC', 'sb'], 'GL-03': ['CI', 'op'], 'GL-04': ['CCCC', 'sb'], 'GL-05': ['NN', 'op'], 'GL-06': ['CIN', 'op'], 'GL-07': ['NNNN', 'op'], 'EQ-01': ['CC', 'sb'], 'EQ-02': ['A', 'ap'], 'EQ-03': ['CC', 'sb'],
   'FA-01': ['CC', 'ap'], 'FA-02': ['CC', 'ap'], 'FA-03': ['C', 'ap'], 'FA-04': ['CC', 'ap'], 'FA-07': ['CC', 'sb'], 'INV-01': ['A', 'ap'], 'INV-02': ['A', 'ap'], 'INV-03': ['C', 'ap'], 'INV-04': ['C', 'sb'], 'INV-05': ['C', 'ap'],
   'FR-01': ['CC', 'ap'], 'FR-02': ['C', 'ap'], 'FR-03': ['CC', 'ap'], 'FR-04': ['N', 'op'], 'FR-05': ['N', 'op'], 'FR-06': ['N', 'op'], 'FR-07': ['NN', 'op'], 'FR-11': ['NN', 'op'], 'FR-12': ['NN', 'op'], 'FPA-01': ['CCI', 'op'], 'FPA-02': ['NN', 'op'], 'FPA-03': ['NN', 'op'], 'LEG-01': ['CC', 'sb'], 'LEG-02': ['C', 'sb'], 'SOX-01': ['NN', 'op'],
   // Suggested points, by account.
-  '1999': ['CCIN', 'op'], '2150': ['NNN', 'op'], '6110': ['N', 'op'], '2050': ['N', 'op'], '4000': ['N', 'op'], '2400': ['N', 'op'], '1410': ['NN', 'op'], '1220': ['N', 'op'],
+  '1999': ['CCIN', 'op'], '2150': ['NNN', 'op'], '6110': ['N', 'op'], '2050': ['N', 'op'], '4000': ['N', 'op'], '2400': ['N', 'op'], '1220': ['N', 'op'],
   '1010': ['N', 'op'], '1020': ['I', 'op'], '2550': ['C', 'ap'], '2210': ['C', 'ap'], '6450': ['C', 'ap'], '2700': ['N', 'op'], '1550': ['N', 'op'], '1310': ['I', 'op'],
 };
 
 const NA_REASON: Record<string, string> = {
   'GL-01': 'No auto-reversing entries were booked in October for professional fees.',
   'TRS-06': 'No hedging relationships designated.',
-  'IC-05': 'All subsidiaries are wholly owned; no non-controlling interest.',
   'EQ-02': 'No dividends declared in November.',
   'INV-01': 'Counts are quarterly; November uses the perpetual rollforward reviewed in INV-03.',
   'INV-02': 'No inventory in transit or on consignment at month-end.',
@@ -271,18 +267,11 @@ export function buildSeed(): CloseState {
     s = at(s, '2026-12-02T13:50');
     s = step(postMessage(s, 'pshah', sus.id, 'Asked AR to reclassify in the ERP. Will confirm once done.'));
   }
-  const ic = taskByAccount(s, '1410', 'Suggested');
-  if (ic) {
-    s = at(s, '2026-12-02T16:05');
-    s = step(postMessage(s, 'akumar', ic.id, 'UK-02 booked $8,200 less. Waiting on UK-02 to confirm the October management fee.'));
-  }
   const trs = s.periods.find((p) => p.id === 'P-2026-11')?.tasks.find((t) => t.templateId === 'TRS-01');
   if (trs) {
     s = at(s, '2026-12-02T17:20');
     s = step(postMessage(s, 'dlee', trs.id, '4 of 6 accounts reconciled. The two GBP accounts will be done by 2 PM tomorrow.'));
   }
-  s = at(s, '2026-12-02T10:20');
-  s = step(receiveFile(s, 'akumar', 'P-2026-11', 'Intercompany schedule · UK-02', 9_800, UK02_SCHEDULE));
   s = {
     ...s,
     inbox: [
@@ -290,7 +279,7 @@ export function buildSeed(): CloseState {
       { id: 'IN-REFRESH', periodId: 'P-2026-11', kind: 'Trial balance', title: 'Trial balance · November 2026 · v2 refresh', source: 'Accounting system (ERP)', receivedAt: '2026-12-04T16:00', size: 'Scheduled', status: 'Scheduled', steps: [{ label: 'Received', detail: 'Runs automatically on BD+4 at 4:00 PM', state: 'waiting' }] },
     ],
   };
-  s = { ...s, runs: [...s.runs, ...historyRuns()].toSorted((a, b) => (a.startedAt < b.startedAt ? 1 : -1)) };
+  s = { ...s, runs: numberRuns([...s.runs, ...historyRuns()]) };
   // Earlier days' notices have been read.
   s = { ...s, notices: s.notices.map((n) => ({ ...n, read: true })) };
   s = at(s, DEMO_NOW);

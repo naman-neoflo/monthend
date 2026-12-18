@@ -8,6 +8,7 @@ import { paths, pathTo } from '@/shared/config/paths';
 import { approveTask, secondSignoff, sendBack } from '../model/actions';
 import { bdLabel, stamp } from '../model/calendar';
 import { accountAmount, accountOf, awaitingSecond, countPoints, nameOf, reviewQueue, secondSigner } from '../model/close';
+import { taskLink } from '../model/access';
 import { useClose } from '../state/useClose';
 import { money, POINT_TAG } from './display';
 import { ReasonDialog } from './ReasonDialog';
@@ -87,7 +88,7 @@ export function PhoneReviewScreen({ taskId }: { taskId: string }) {
         ) : (
           <Alert severity="info">{task.review === 'Approved' && !second ? 'Already approved.' : 'This item is not waiting for you.'}</Alert>
         )}
-        <Button variant="secondary" appearance="text" onClick={() => void navigate(`${paths.myTasks}?task=${task.id}`)}>
+        <Button variant="secondary" appearance="text" onClick={() => void navigate(taskLink(task.id))}>
           Open full checklist and chat
         </Button>
       </Stack>

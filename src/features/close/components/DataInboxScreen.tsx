@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { mapAccounts, pullTb, receiveFile } from '../model/actions';
 import { stamp } from '../model/calendar';
 import { nameOf, periodLabel } from '../model/close';
+import { canPullTb, canUpload } from '../model/access';
 import { sampleFiles } from '../model/samples';
 import type { Account, InboxItem, TeamId } from '../model/types';
 import { useClose } from '../state/useClose';
@@ -31,7 +32,7 @@ interface MapRow {
 function MapDialog({ item, onClose }: { item: InboxItem; onClose: () => void }) {
   const { state, run } = useClose();
   const { success, error } = useSnackbar();
-  const company = item.title.match(/(UK-02|CA-01|US-01|DE-01)/)?.[1] ?? 'UK-02';
+  const company = /([A-Z]{2}-\d{2})/.exec(item.title)?.[1] ?? 'US-01';
   const [rows, setRows] = useState<MapRow[]>(() => (item.fix?.accounts ?? []).map((code) => ({ code, name: code.startsWith('1') ? 'Intercompany receivable' : 'Intercompany payable', team: 'intercompany', line: code.startsWith('1') ? 'prepaid' : 'accrued' })));
   const patch = (i: number, p: Partial<MapRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...p } : r)));
   return (
@@ -114,7 +115,10 @@ export function DataInboxScreen() {
   const tbItems = items.filter((i) => i.kind === 'Trial balance' && i.status !== 'Scheduled');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = items.find((i) => i.id === selectedId) ?? tbItems[tbItems.length - 1] ?? items[0];
-  const canPull = ['Controller', 'Senior accountant', 'Staff accountant', 'ERP / IT'].includes(user.role);
+  // A-02: Pull trial balance now is the Controller's; Upload file is for upload owners, GL accountants and the Controller.
+  const canPull = canPullTb(user);
+  const upload = canUpload(state, user);
+  const canMap = canPull || user.role === 'ERP / IT' || user.teams.includes('gl');
   const samples = sampleFiles(state, period);
   const locked = period.status === 'Locked';
   const count = (s: InboxItem['status']) => items.filter((i) => i.status === s).length;
@@ -129,17 +133,19 @@ export function DataInboxScreen() {
         title="Data inbox"
         subtitle={`${periodLabel(period)} · every file the close receives and what happened to it. Nothing is changed in the ERP.`}
         actions={
-          canPull && !locked ? (
+          upload && !locked ? (
             <>
               <Button variant="secondary" appearance="outline" endIcon={<CaretDownIcon />} onClick={(e) => setSampleAnchor(e.currentTarget)}>
                 Sample files
               </Button>
-              <Button variant="secondary" appearance="outline" startIcon={<UploadSimpleIcon />} onClick={() => input.current?.click()}>
+              <Button variant={canPull ? 'secondary' : 'primary'} appearance={canPull ? 'outline' : 'contained'} startIcon={<UploadSimpleIcon />} onClick={() => input.current?.click()}>
                 Upload file
               </Button>
-              <Button startIcon={<ArrowsClockwiseIcon />} onClick={() => report(run((s, u) => pullTb(s, u, period.id, tbItems.length > 0)), 'Trial balance pulled.')}>
-                Pull trial balance now
-              </Button>
+              {canPull && (
+                <Button startIcon={<ArrowsClockwiseIcon />} onClick={() => report(run((s, u) => pullTb(s, u, period.id, tbItems.length > 0)), 'Trial balance pulled.')}>
+                  Pull trial balance now
+                </Button>
+              )}
             </>
           ) : undefined
         }
@@ -197,7 +203,7 @@ export function DataInboxScreen() {
             severity={i.status === 'Failed' ? 'error' : 'warning'}
             title={`${i.title}: ${i.status === 'Failed' ? 'rejected' : 'needs attention'}`}
             action={
-              i.fix?.action === 'map' && canPull ? (
+              i.fix?.action === 'map' && canMap ? (
                 <Button size="sm" onClick={() => setMapping(i)}>
                   {i.fix.label}
                 </Button>
@@ -233,7 +239,7 @@ export function DataInboxScreen() {
                   )}
                   {items.map((i) => (
                     <TableRow key={i.id} hover selected={i.id === selected?.id} onClick={() => setSelectedId(i.id)} sx={{ cursor: 'pointer' }}>
-                      <TableCell>
+                      <TableCell sx={{ whiteSpace: 'normal' }}>
                         <Stack spacing={0.25}>
                           <Typography variant="body2" sx={{ fontWeight: 600 }}>
                             {i.title}
@@ -243,10 +249,10 @@ export function DataInboxScreen() {
                           </Typography>
                         </Stack>
                       </TableCell>
-                      <TableCell secondary>{i.source}</TableCell>
-                      <TableCell secondary>{stamp(i.receivedAt)}</TableCell>
+                      <TableCell secondary sx={{ whiteSpace: 'normal' }}>{i.source}</TableCell>
+                      <TableCell secondary sx={{ whiteSpace: 'normal' }}>{stamp(i.receivedAt)}</TableCell>
                       <TableCell secondary>{i.size}</TableCell>
-                      <TableCell>
+                      <TableCell sx={{ whiteSpace: 'normal' }}>
                         <Tag size="sm" variant={INBOX_TAG[i.status]} label={i.status} />
                       </TableCell>
                     </TableRow>

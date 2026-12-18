@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router';
 import { paths } from '@/shared/config/paths';
 
 import { bdLabel, dateOf, dayShort, stamp, timeOf } from '../model/calendar';
-import { bdNow, periodLabel, unreadCount } from '../model/close';
+import { bdNow, periodLabel, scopeLabel, unreadCount } from '../model/close';
 import { markRead, setCurrentPeriod } from '../model/actions';
 import { useClose } from '../state/useClose';
 import { ClockDialog } from './ClockDialog';
@@ -50,7 +50,7 @@ export function TopBarStatus({ title }: { title: string }) {
           </MenuItem>
         ))}
       </Menu>
-      {user.role !== 'External' && <Tag variant="secondary" label={state.scope} sx={{ display: { xs: 'none', lg: 'inline-flex' } }} />}
+      {user.role !== 'External' && <Tag variant="secondary" label={scopeLabel(state, period)} sx={{ display: { xs: 'none', lg: 'inline-flex' } }} />}
       <Stack sx={{ flex: 1 }} />
       <Tooltip title="Demo clock: move time forward to see reminders, escalations and the BD+4 refresh">
         <Button size="sm" variant="secondary" appearance="text" startIcon={<ClockIcon />} onClick={() => setClockOpen(true)} sx={{ whiteSpace: 'nowrap', display: { xs: 'none', md: 'inline-flex' } }}>

@@ -1,17 +1,31 @@
-import { Alert, Box, Button, Card, CardActions, CardContent, CardHeader, IconButton, MenuItem, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tag, TextField, Tooltip, Typography, useSnackbar } from '@neofloai/atoms';
-import { FileIcon, PaperclipIcon, PlusIcon, SparkleIcon, XIcon } from '@neofloai/atoms/icons';
+import { Alert, Box, Button, Card, CardActions, CardContent, CardHeader, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tag, TextField, Typography, useSnackbar } from '@neofloai/atoms';
+import { PaperclipIcon, PlusIcon, SparkleIcon } from '@neofloai/atoms/icons';
 import { useRef, useState } from 'react';
 
-import { formatBytes } from '@/shared/lib/download';
 import { sha256Hex } from '@/shared/lib/hash';
 
 import { addEvidence, addManagerPoint, approveNa, approveTask, removeEvidence, secondSignoff, sendBack, setPointStatus, submitTask } from '../model/actions';
 import { bdLabel, stamp } from '../model/calendar';
-import { accountAmount, accountOf, awaitingSecond, backupFor, bdNow, countPoints, managedTeams, nameOf, needsSecondSignoff, secondSigner, teamName, waitingOn } from '../model/close';
+import { accountAmount, accountOf, awaitingSecond, backupFor, bdNow, countPoints, headLabel, managedTeams, nameOf, needsSecondSignoff, secondSigner, teamArea, waitingOn } from '../model/close';
 import type { CloseTask, PointStatus } from '../model/types';
 import { useClose } from '../state/useClose';
 import { money, POINT_STATUSES, POINT_TAG, REVIEW_TAG } from './display';
+import { EvidenceLink } from './EvidenceLink';
 import { ReasonDialog } from './ReasonDialog';
+
+/** Files up to this size are kept in the browser so a checker can open them (A-08). */
+const KEEP_BYTES = 400_000;
+
+async function readDataUrl(f: File): Promise<string | undefined> {
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return `data:${f.type || 'application/octet-stream'};base64,${btoa(bin)}`;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * One account's checklist: each point with its status and evidence, and
@@ -38,6 +52,13 @@ export function TaskPanel({ task }: { task: CloseTask }) {
   const locked = period.status === 'Locked' || task.review === 'Locked';
   const editable = isMaker && !locked && (task.review === 'Open' || task.review === 'Sent back' || task.review === 'Reopened');
   const blocked = waitingOn(period, task);
+  const withChecker = task.review === 'Submitted for review' || task.review === 'Approved';
+  // A-07: no Add point once a head is with the checker or approved, except the Controller, who reopens it with a reason.
+  const canAddPoint = isManager && !locked && (!withChecker || user.role === 'Controller');
+  const [reopening, setReopening] = useState(false);
+  const [signing, setSigning] = useState(false);
+  const [backSecond, setBackSecond] = useState(false);
+  const [signNote, setSignNote] = useState('');
 
   const report = (r: ReturnType<typeof run>, ok: string) => {
     if (r.ok) success(r.info ?? ok);
@@ -58,8 +79,8 @@ export function TaskPanel({ task }: { task: CloseTask }) {
   return (
     <Card component="section">
       <CardHeader
-        title={`${task.account} · ${task.title}`}
-        subheader={`${teamName(state, task.team)} · ${task.area} · maker ${nameOf(state, task.makerId)} · checker ${nameOf(state, task.checkerId)}${second ? ` · second sign-off ${nameOf(state, second)}` : ''} · due ${bdLabel(task.dueBd)}`}
+        title={headLabel(state, task)}
+        subheader={`${teamArea(state, task)} · maker ${nameOf(state, task.makerId)} · checker ${nameOf(state, task.checkerId)}${second ? ` · second sign-off ${nameOf(state, second)}` : ''} · due ${bdLabel(task.dueBd)}`}
         action={
           <Stack direction="row" spacing={1}>
             {task.source === 'Suggested' && <Tag size="sm" variant="purple" icon={<SparkleIcon />} label="Suggested" />}
@@ -90,7 +111,7 @@ export function TaskPanel({ task }: { task: CloseTask }) {
                 {task.points.map((p) => (
                   <TableRow key={p.id}>
                     <TableCell>{p.slNo}</TableCell>
-                    <TableCell>
+                    <TableCell sx={{ whiteSpace: 'normal' }}>
                       <Stack spacing={0.5}>
                         <Typography variant="body2">{p.text}</Typography>
                         {p.aiPossiblyNa && p.status !== 'Not applicable' && (
@@ -113,7 +134,7 @@ export function TaskPanel({ task }: { task: CloseTask }) {
                         )}
                       </Stack>
                     </TableCell>
-                    <TableCell sx={{ minWidth: 170 }}>
+                    <TableCell sx={{ minWidth: 150 }}>
                       {editable ? (
                         <Select aria-label={`Status of point ${p.slNo}`} value={p.status} onChange={(e) => setStatus(p.id, POINT_STATUSES.find((x) => x === e.target.value) ?? p.status)}>
                           {POINT_STATUSES.map((s) => (
@@ -126,19 +147,10 @@ export function TaskPanel({ task }: { task: CloseTask }) {
                         <Tag size="sm" variant={POINT_TAG[p.status]} label={p.status} />
                       )}
                     </TableCell>
-                    <TableCell sx={{ minWidth: 200 }}>
+                    <TableCell sx={{ minWidth: 160, whiteSpace: 'normal' }}>
                       <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
                         {p.evidence.map((e) => (
-                          <Stack key={e.id} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                            <Tooltip title={`${formatBytes(e.size)} · ${nameOf(state, e.uploadedBy)} · ${stamp(e.at)} · SHA-256 ${e.sha256.slice(0, 16)}…`}>
-                              <Tag size="sm" variant="secondary" icon={<FileIcon />} label={e.name} />
-                            </Tooltip>
-                            {editable && (
-                              <IconButton size="sm" variant="secondary" appearance="text" aria-label={`Remove ${e.name}`} onClick={() => report(run((s, u) => removeEvidence(s, u, task.id, p.id, e.id)), 'Evidence removed.')}>
-                                <XIcon />
-                              </IconButton>
-                            )}
-                          </Stack>
+                          <EvidenceLink key={e.id} ev={e} task={task} onRemove={editable ? () => report(run((s, u) => removeEvidence(s, u, task.id, p.id, e.id)), 'Evidence removed.') : undefined} />
                         ))}
                         {editable && (
                           <Button
@@ -175,21 +187,27 @@ export function TaskPanel({ task }: { task: CloseTask }) {
               e.target.value = '';
               const pid = evidenceFor;
               if (!f || !pid) return;
-              void sha256Hex(f).then((h) => report(run((s, u) => addEvidence(s, u, task.id, pid, { name: f.name, size: f.size, sha256: h })), `${f.name} attached. Its SHA-256 fingerprint is stored with it.`));
+              void Promise.all([sha256Hex(f), f.size <= KEEP_BYTES ? readDataUrl(f) : Promise.resolve(undefined)]).then(([h, dataUrl]) =>
+                report(run((s, u) => addEvidence(s, u, task.id, pid, { name: f.name, size: f.size, sha256: h, dataUrl, mime: f.type || undefined })), `${f.name} attached. Its SHA-256 fingerprint is stored with it.`),
+              );
             }}
           />
           {task.matchNote && <Alert severity="info">{task.matchNote}</Alert>}
-          {isManager && !locked && (
+          {canAddPoint && (
             <Stack
               component="form"
               direction="row"
               spacing={1}
               onSubmit={(e) => {
                 e.preventDefault();
+                if (withChecker) {
+                  setReopening(true);
+                  return;
+                }
                 if (report(run((s, u) => addManagerPoint(s, u, task.id, newPoint)), 'Checklist point added and the maker notified.')) setNewPoint('');
               }}
             >
-              <TextField placeholder="Add a checklist point for this account (this month only)" value={newPoint} onChange={(e) => setNewPoint(e.target.value)} fullWidth />
+              <TextField placeholder={withChecker ? 'Add a point and reopen this head (Controller)' : 'Add a checklist point for this head (this month only)'} value={newPoint} onChange={(e) => setNewPoint(e.target.value)} fullWidth />
               <Button type="submit" size="sm" variant="secondary" appearance="outline" startIcon={<PlusIcon />}>
                 Add point
               </Button>
@@ -221,7 +239,14 @@ export function TaskPanel({ task }: { task: CloseTask }) {
             <Button onClick={() => report(run((s, u) => approveTask(s, u, task.id)), 'Approved.')}>Approve</Button>
           </>
         )}
-        {second === user.id && awaitingSecond(task) && <Button onClick={() => report(run((s, u) => secondSignoff(s, u, task.id)), 'Second sign-off recorded.')}>Give second sign-off</Button>}
+        {second === user.id && awaitingSecond(task) && (
+          <>
+            <Button variant="secondary" appearance="outline" onClick={() => setBackSecond(true)}>
+              Send back
+            </Button>
+            <Button onClick={() => setSigning(true)}>Give second sign-off</Button>
+          </>
+        )}
       </CardActions>
       <ReasonDialog
         open={na !== null}
@@ -235,6 +260,52 @@ export function TaskPanel({ task }: { task: CloseTask }) {
           return pid ? report(run((s, u) => setPointStatus(s, u, task.id, pid, 'Not applicable', reason)), 'Marked Not applicable and sent for approval.') : false;
         }}
       />
+      <ReasonDialog
+        open={reopening}
+        title="Add a point and reopen this head"
+        help={`${task.account} is ${task.review === 'Approved' ? 'approved' : 'with the checker'}. Adding “${newPoint.trim()}” reopens it for ${nameOf(state, task.makerId)}; the approvals are given again.`}
+        label="Why is the point needed now?"
+        confirm="Add point and reopen"
+        onClose={() => setReopening(false)}
+        onConfirm={(reason) => {
+          const ok = report(run((s, u) => addManagerPoint(s, u, task.id, newPoint, reason)), 'Point added; the head is reopened and the maker notified.');
+          if (ok) setNewPoint('');
+          return ok;
+        }}
+      />
+      <ReasonDialog
+        open={backSecond}
+        title="Send back at second sign-off"
+        help={`${nameOf(state, task.makerId)} (maker) and ${nameOf(state, task.checkerId)} (checker) are both notified. The head goes back to the maker.`}
+        label="What needs to change?"
+        confirm="Send back"
+        onClose={() => setBackSecond(false)}
+        onConfirm={(reason) => report(run((s, u) => sendBack(s, u, task.id, reason)), `Sent back to ${nameOf(state, task.makerId)}; ${nameOf(state, task.checkerId)} notified.`)}
+      />
+      <Dialog open={signing} onClose={() => setSigning(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Give second sign-off?</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Typography variant="body2">{`${task.account} · ${task.title}: ${c.done} of ${c.total} points done, approved by ${nameOf(state, task.checkerId)}. It then counts as Approved.`}</Typography>
+            <TextField label="Comment (optional)" value={signNote} onChange={(e) => setSignNote(e.target.value)} multiline minRows={2} fullWidth />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="secondary" appearance="outline" onClick={() => setSigning(false)}>
+            Cancel
+          </Button>
+          <Button
+            onClick={() => {
+              if (report(run((s, u) => secondSignoff(s, u, task.id, signNote)), 'Second sign-off recorded.')) {
+                setSigning(false);
+                setSignNote('');
+              }
+            }}
+          >
+            Give second sign-off
+          </Button>
+        </DialogActions>
+      </Dialog>
       <ReasonDialog open={back} title="Send back to the maker" label="What needs to change?" confirm="Send back" onClose={() => setBack(false)} onConfirm={(reason) => report(run((s, u) => sendBack(s, u, task.id, reason)), `Sent back to ${nameOf(state, task.makerId)}.`)} />
     </Card>
   );

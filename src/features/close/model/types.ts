@@ -25,10 +25,17 @@ export interface User {
   teams: TeamId[];
   /** What they do on the checklist: "Maker", "Checker", "Approver, locks period". */
   checklistRole: string;
-  backupId?: string;
+  backupId?: string | undefined;
   active: boolean;
   /** Counted in the close's people. External users and IT are not. */
   inClose: boolean;
+  /** First day of access (YYYY-MM-DD). */
+  startDate?: string | undefined;
+  /** Last day of access; required for External users (at most 90 days). */
+  endDate?: string | undefined;
+  mfa?: boolean | undefined;
+  /** An External user waits for the Controller's approval before signing in. */
+  pending?: boolean | undefined;
 }
 
 export interface Team {
@@ -51,7 +58,11 @@ export interface Company {
   /** Runs inventory: the "if applicable" switch for INV tasks. */
   inventory: boolean;
   /** Optional entity-level flux threshold (amount), lower for small entities. */
-  materiality?: number;
+  materiality?: number | undefined;
+  parent?: string | undefined;
+  holidayCalendar?: string | undefined;
+  /** First close month the company is in (YYYY-MM); it joins from that close on. */
+  firstClose: string;
 }
 
 export interface Holiday {
@@ -172,6 +183,9 @@ export interface Evidence {
   uploadedBy: string;
   at: string;
   sha256: string;
+  /** The file itself, kept for small uploads so a checker can open it (A-08). */
+  dataUrl?: string | undefined;
+  mime?: string | undefined;
 }
 
 export interface ChecklistPoint {
@@ -537,7 +551,6 @@ export interface ApprovalRule {
 
 export interface CloseState {
   companyName: string;
-  scope: string;
   users: User[];
   teams: Team[];
   companies: Company[];

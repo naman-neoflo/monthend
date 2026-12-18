@@ -1,22 +1,11 @@
-import { Button, Card, CardActions, CardContent, CardHeader, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Select, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tag, TextField, Typography, useSnackbar } from '@neofloai/atoms';
+import { Button, Card, CardContent, CardHeader, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Select, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tag, TextField, Typography, useSnackbar } from '@neofloai/atoms';
 import { useState } from 'react';
 
-import { requestChange, thresholdChange, toggleRule } from '../model/actions';
+import { requestChange, toggleRule } from '../model/actions';
 import { bdLabel, stamp } from '../model/calendar';
-import { nameOf } from '../model/close';
-import type { TeamId, TemplateTask, Thresholds } from '../model/types';
+import { consolidated, nameOf } from '../model/close';
+import type { TeamId, TemplateTask } from '../model/types';
 import { useClose } from '../state/useClose';
-
-const THRESHOLD_LABELS: { key: keyof Thresholds; label: string; unit: string }[] = [
-  { key: 'fluxAmount', label: 'Flux: movement above', unit: '$' },
-  { key: 'fluxPercent', label: 'Flux: and more than', unit: '%' },
-  { key: 'manualJe', label: 'Manual journal review above', unit: '$' },
-  { key: 'agedDays', label: 'Aged items older than', unit: 'days' },
-  { key: 'contractReview', label: 'Revenue contracts reviewed above', unit: '$' },
-  { key: 'staleMonths', label: 'Balance unchanged for', unit: 'months' },
-  { key: 'escalateControllerDays', label: 'Escalate to Controller after', unit: 'BD late' },
-  { key: 'escalateCfoDays', label: 'Escalate to CFO after', unit: 'BD late' },
-];
 
 function EditTemplateDialog({ task, onClose }: { task: TemplateTask; onClose: () => void }) {
   const { state, run } = useClose();
@@ -89,12 +78,10 @@ function EditTemplateDialog({ task, onClose }: { task: TemplateTask; onClose: ()
 
 /** Accounting rules tab: the template, thresholds, rules and a new standard point. */
 export function SettingsTemplate() {
-  const { state, user, run } = useClose();
+  const { state, user, period, run } = useClose();
   const { success, error } = useSnackbar();
   const [team, setTeam] = useState<TeamId>('gl');
   const [editing, setEditing] = useState<TemplateTask | null>(null);
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [np, setNp] = useState({ team: 'gl' as TeamId, account: '', title: '', point: '', dueBd: '3', keyControl: false, nextMonth: true });
   const tasks = state.template.filter((t) => t.active);
   const points = tasks.reduce((n, t) => n + t.points.length, 0);
   const canChange = ['Controller', 'CFO', 'Senior accountant', 'ERP / IT'].includes(user.role);
@@ -113,7 +100,7 @@ export function SettingsTemplate() {
         <CardContent>
           <Stack spacing={2}>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-              {state.teams.map((t) => {
+              {state.teams.filter((t) => t.id !== 'intercompany' || consolidated(state, period)).map((t) => {
                 const n = tasks.filter((x) => x.team === t.id).reduce((a, x) => a + x.points.length, 0);
                 return (
                   <Button key={t.id} size="sm" variant={t.id === team ? 'primary' : 'secondary'} appearance={t.id === team ? 'contained' : 'outline'} onClick={() => setTeam(t.id)}>
@@ -171,103 +158,11 @@ export function SettingsTemplate() {
         </CardContent>
       </Card>
 
-      <Grid container spacing={3}>
-        <Grid size={{ xs: 12, lg: 6 }}>
-          <Card sx={{ height: '100%' }}>
-            <CardHeader title="Thresholds" subheader="Changes need approval and apply to the next TB check." />
-            <CardContent>
-              <Stack spacing={1.5}>
-                {THRESHOLD_LABELS.map((t) => {
-                  const cur = state.thresholds[t.key];
-                  const v = values[t.key] ?? String(cur);
-                  return (
-                    <Stack key={t.key} direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
-                      <TextField label={`${t.label} (${t.unit})`} value={v} onChange={(e) => setValues((x) => ({ ...x, [t.key]: e.target.value }))} fullWidth disabled={!canChange} />
-                      {canChange && Number(v) !== cur && (
-                        <Button
-                          onClick={() => {
-                            const n = Number(v);
-                            if (!Number.isFinite(n) || n <= 0) {
-                              error('Enter a positive number.');
-                              return;
-                            }
-                            if (act((s, u) => thresholdChange(s, u, t.key, n, t.label), 'Sent for approval.')) setValues((x) => ({ ...x, [t.key]: String(cur) }));
-                          }}
-                        >
-                          Request
-                        </Button>
-                      )}
-                    </Stack>
-                  );
-                })}
-              </Stack>
-            </CardContent>
-          </Card>
-        </Grid>
-        <Grid size={{ xs: 12, lg: 6 }}>
-          <Card sx={{ height: '100%' }}>
-            <CardHeader title="Add a standard checklist point" subheader="Added to the template for every future month after approval." />
-            <CardContent>
-              <Stack spacing={1.5}>
-                <Grid container spacing={1.5}>
-                  <Grid size={6}>
-                    <Select label="Team" value={np.team} onChange={(e) => setNp((x) => ({ ...x, team: state.teams.find((t) => t.id === e.target.value)?.id ?? x.team }))} fullWidth>
-                      {state.teams.map((t) => (
-                        <MenuItem key={t.id} value={t.id}>
-                          {t.name}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </Grid>
-                  <Grid size={6}>
-                    <Select label="Account" value={np.account} onChange={(e) => setNp((x) => ({ ...x, account: String(e.target.value) }))} fullWidth>
-                      {state.accounts
-                        .filter((a) => a.team === np.team && a.kind !== 'Memo')
-                        .map((a) => (
-                          <MenuItem key={a.code} value={a.code}>{`${a.code} ${a.name}`}</MenuItem>
-                        ))}
-                    </Select>
-                  </Grid>
-                </Grid>
-                <TextField label="Task" value={np.title} onChange={(e) => setNp((x) => ({ ...x, title: e.target.value }))} />
-                <TextField label="Checklist point" value={np.point} onChange={(e) => setNp((x) => ({ ...x, point: e.target.value }))} multiline minRows={2} />
-                <Select label="Due" value={np.dueBd} onChange={(e) => setNp((x) => ({ ...x, dueBd: String(e.target.value) }))}>
-                  {[1, 2, 3, 4, 5].map((d) => (
-                    <MenuItem key={d} value={String(d)}>
-                      {bdLabel(d)}
-                    </MenuItem>
-                  ))}
-                </Select>
-                <Switch label="Key control" checked={np.keyControl} onChange={(e) => setNp((x) => ({ ...x, keyControl: e.target.checked }))} />
-                <Switch label="Applies from next month" checked={np.nextMonth} onChange={(e) => setNp((x) => ({ ...x, nextMonth: e.target.checked }))} />
-              </Stack>
-            </CardContent>
-            <CardActions>
-              <Button
-                disabled={!canChange}
-                onClick={() => {
-                  const acc = state.accounts.find((a) => a.code === np.account);
-                  if (!acc || !np.title.trim() || !np.point.trim()) {
-                    error('Choose an account and enter the task and the point.');
-                    return;
-                  }
-                  const id = `${np.team.toUpperCase()}-${String(state.template.filter((t) => t.team === np.team).length + 1).padStart(2, '0')}`;
-                  const task: TemplateTask = { id, team: np.team, area: acc.area, title: np.title.trim(), description: np.point.trim(), dueBd: Number(np.dueBd), evidence: 'Supporting schedule', keyControl: np.keyControl, keyEstimate: false, applicability: 'all', account: acc.code, points: [np.point.trim()], makerId: acc.makerId, checkerId: acc.checkerId, version: state.templateVersion.version + 1, active: true };
-                  if (act((s, u) => requestChange(s, u, { object: `Template ${id}`, change: `Add ${task.title}`, oldValue: '—', newValue: `${task.title} (${acc.code}, ${bdLabel(task.dueBd)})`, scope: np.nextMonth ? 'Template going forward' : 'This month only', apply: { kind: 'template-add', task } }), 'Sent for approval.')) setNp((x) => ({ ...x, title: '', point: '' }));
-                }}
-              >
-                Request approval
-              </Button>
-            </CardActions>
-          </Card>
-        </Grid>
-      </Grid>
-
       <Card>
         <CardHeader title="Checks on the trial balance" subheader="Rules that propose checklist points. Switching one off is logged." />
         <CardContent>
           <Grid container spacing={1.5}>
-            {state.rules.map((r) => (
+            {state.rules.filter((r) => r.id !== 'intercompany' || consolidated(state, period)).map((r) => (
               <Grid key={r.id} size={{ xs: 12, md: 6 }}>
                 <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
                   <Switch aria-label={r.name} checked={r.enabled} disabled={user.role !== 'Controller'} onChange={() => act((s, u) => toggleRule(s, u, r.id), r.enabled ? 'Rule switched off.' : 'Rule switched on.')} />
@@ -282,7 +177,7 @@ export function SettingsTemplate() {
             ))}
           </Grid>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-            Not applicable: a maker can mark any point NA with a reason; the checker approves it before it counts as done. Key-control tasks cannot be removed from the template.
+            Thresholds are system settings (flux above $250,000 and 10%, manual journals above $50,000, items aged over 60 days, contracts above $100,000, balances unchanged for 4 months, escalation after 1 and 2 business days); ERP / IT changes them on the Controller's written request and each change is logged. Each suggested point names the rule and value that created it. Not applicable: a maker can mark any point NA with a reason; the checker approves it before it counts as done. Key-control tasks cannot be removed from the template.
           </Typography>
         </CardContent>
       </Card>

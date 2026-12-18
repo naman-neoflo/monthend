@@ -1,7 +1,6 @@
 import type { ApprovalRule, Connection, Finding, Schedule, Thresholds, UploadDuty } from '../model/types';
 
 export const COMPANY_NAME = 'Northwind Software, Inc.';
-export const SCOPE = 'US consolidated · 4 entities';
 
 export const THRESHOLDS: Thresholds = {
   fluxAmount: 250_000,
@@ -18,7 +17,6 @@ export const THRESHOLDS: Thresholds = {
 
 export const UPLOADS: UploadDuty[] = [
   { id: 'UP-1', data: 'Bank statements (if feed fails)', responsibleId: 'dlee', dueBd: 1, backupId: 'kwright' },
-  { id: 'UP-2', data: 'Intercompany schedule', responsibleId: 'akumar', dueBd: 1, backupId: 'mchen' },
   { id: 'UP-3', data: 'Payroll register', responsibleId: 'hbrooks', dueBd: 0, backupId: 'npetrova' },
   { id: 'UP-4', data: 'Fixed asset register', responsibleId: 'enovak', dueBd: 1, backupId: 'rgomez' },
   { id: 'UP-5', data: 'Legal update letter', responsibleId: 'mchen', dueBd: 3, backupId: 'dross' },
@@ -60,19 +58,9 @@ export const FINDINGS: Finding[] = [
   { id: 'F-4', text: 'Duplicate payment of $3,400 to Brightline Media', resolved: true },
   { id: 'F-5', text: 'Prepaid software renewal amortized over 11 months instead of 12', resolved: true },
   { id: 'F-6', text: 'Payroll register missing two November leavers', resolved: true },
-  { id: 'F-7', text: 'Intercompany US-01 and UK-02 differ by $8,200 (October management fee)', resolved: false },
+  { id: 'F-7', text: 'Accrued legal fees (2150) unchanged since July; legal update letter not yet received', resolved: false },
   { id: 'F-8', text: 'Suspense account 1999 holds $12,450 (Nov 29 customer wire)', resolved: false },
-  { id: 'F-9', text: 'UK-02 intercompany schedule has 3 unmapped accounts', resolved: false },
 ];
 
-/** The UK-02 intercompany schedule Arjun uploaded on Dec 2: three of its accounts are not mapped yet. */
-export const UK02_SCHEDULE = [
-  'Period,2026-11-30',
-  'company,counterparty,account,name,currency,amount',
-  'UK-02,US-01,2410,Intercompany payable US-01,GBP,-1241800',
-  'UK-02,US-01,2415,Intercompany management fee payable,GBP,-48000',
-  'UK-02,US-01,2416,Intercompany interest payable,GBP,-6200',
-  'UK-02,US-01,1415,Intercompany recharge receivable,GBP,12500',
-].join('\n');
 
 export const HEADCOUNT = { prior: 212, current: 214 };

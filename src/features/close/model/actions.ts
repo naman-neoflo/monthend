@@ -1,11 +1,14 @@
-import { paths, pathTo } from '@/shared/config/paths';
+import { paths } from '@/shared/config/paths';
 
+import { isCheckerRole, isMakerRole, taskLink } from './access';
 import { addMinutes, bdLabel, bdOf, dateOf, stamp } from './calendar';
 import {
   accountOf,
   awaitingSecond,
   bdNow,
   cfoId,
+  closeCompanies,
+  consolidated,
   controllerId,
   countPoints,
   escalation,
@@ -21,12 +24,13 @@ import {
   periodLabel,
   pointDone,
   secondSigner,
+  suggestionText,
   SYSTEM_ID,
   teamMembers,
   userById,
   waitingOn,
 } from './close';
-import { nextId, notify, withAudit, MANDATORY_EMAIL } from './records';
+import { MANDATORY_EMAIL, nextId, notify, numberRuns, withAudit } from './records';
 import { runRules } from './rules';
 import { balancesOf } from './statements';
 import { linesFrom, parseFile, unmappedAccounts, validateTb } from './tb';
@@ -76,8 +80,8 @@ function setTask(state: CloseState, taskId: string, fn: (t: CloseTask) => CloseT
   return { ...state, periods: state.periods.map((p) => (p.tasks.some((t) => t.id === taskId) ? { ...p, tasks: p.tasks.map((t) => (t.id === taskId ? fn(t) : t)) } : p)) };
 }
 
-const link = (t: CloseTask) => `${paths.myTasks}?task=${t.id}`;
-const reviewLink = (t: CloseTask) => pathTo(paths.review, { taskId: t.id });
+const link = (t: CloseTask) => taskLink(t.id);
+const reviewLink = (t: CloseTask) => taskLink(t.id);
 const label = (t: CloseTask) => `${t.account} ${t.title}`;
 
 /** Maker, or the maker's named backup, may work the points. */
@@ -149,7 +153,7 @@ export function approveNa(state: CloseState, userId: string, taskId: string, poi
   return ok(s);
 }
 
-export function addEvidence(state: CloseState, userId: string, taskId: string, pointId: string, file: { name: string; size: number; sha256: string }): Result {
+export function addEvidence(state: CloseState, userId: string, taskId: string, pointId: string, file: { name: string; size: number; sha256: string; dataUrl?: string | undefined; mime?: string | undefined }): Result {
   const found = findTask(state, taskId);
   if (!found) return fail('Task not found.');
   const { task, period } = found;
@@ -158,7 +162,7 @@ export function addEvidence(state: CloseState, userId: string, taskId: string, p
   if (!canWork(state, task, userId)) return fail('Only the maker or their backup can attach evidence.');
   if (task.review === 'Submitted for review' || task.review === 'Approved') return fail('This account is with the checker.');
   const n = nextId(state, 'EV');
-  const ev: Evidence = { id: n.id, name: file.name, size: file.size, uploadedBy: userId, at: state.now, sha256: file.sha256 };
+  const ev: Evidence = { id: n.id, name: file.name, size: file.size, uploadedBy: userId, at: state.now, sha256: file.sha256, dataUrl: file.dataUrl, mime: file.mime };
   let s = setTask(n.state, taskId, (t) => ({ ...t, points: t.points.map((p) => (p.id === pointId ? { ...p, evidence: [...p.evidence, ev], status: p.status === 'Not started' ? 'In process' : p.status } : p)) }));
   const point = task.points.find((p) => p.id === pointId);
   s = withAudit(s, userId, 'Evidence', `${task.account} #${point?.slNo ?? ''}`, 'File attached', '', `${file.name} (sha256 ${file.sha256.slice(0, 12)}…)`);
@@ -185,7 +189,7 @@ export function removeEvidence(state: CloseState, userId: string, taskId: string
 }
 
 /** A manager adds a point to an account's checklist (source Manager). */
-export function addManagerPoint(state: CloseState, userId: string, taskId: string, text: string): Result {
+export function addManagerPoint(state: CloseState, userId: string, taskId: string, text: string, reopenReason?: string): Result {
   const found = findTask(state, taskId);
   if (!found) return fail('Task not found.');
   const { task, period } = found;
@@ -195,12 +199,17 @@ export function addManagerPoint(state: CloseState, userId: string, taskId: strin
   const manager = state.teams.find((t) => t.id === task.team)?.managerId === userId || u?.role === 'Controller';
   if (!manager) return fail('Only the team manager or the Controller can add points.');
   if (!text.trim()) return fail('Write the point first.');
+  // A-07: once a head is submitted or approved, only the Controller adds a point, and that reopens it with a reason.
+  const withChecker = task.review === 'Submitted for review' || task.review === 'Approved';
+  if (withChecker && u?.role !== 'Controller') return fail('This head is with the checker or approved. Only the Controller can add a point, which reopens it.');
+  if (withChecker && !reopenReason?.trim()) return fail('Give a reason: adding a point reopens this head.');
   const n = nextId(state, 'PT');
   const slNo = Math.max(0, ...period.tasks.flatMap((t) => t.points.map((p) => p.slNo))) + 1;
   let s = setTask(n.state, taskId, (t) => ({
     ...t,
-    review: t.review === 'Approved' || t.review === 'Submitted for review' ? 'Open' : t.review,
+    review: t.review === 'Approved' || t.review === 'Submitted for review' ? 'Reopened' : t.review,
     points: [...t.points, { id: n.id, slNo, text: text.trim(), status: 'Not started', evidenceRequired: true, evidence: [] }],
+    history: reopenReason ? [...t.history, { kind: 'reopen' as const, userId, at: state.now, comment: `Point added: ${reopenReason.trim()}` }] : t.history,
   }));
   s = setTask(s, taskId, (t) => {
     const { secondSignoff: _x, ...rest } = t;
@@ -259,7 +268,7 @@ function unblockDependents(state: CloseState, periodId: string, task: CloseTask)
   return s;
 }
 
-export function secondSignoff(state: CloseState, userId: string, taskId: string): Result {
+export function secondSignoff(state: CloseState, userId: string, taskId: string, comment?: string): Result {
   const found = findTask(state, taskId);
   if (!found) return fail('Task not found.');
   const { task, period } = found;
@@ -268,8 +277,9 @@ export function secondSignoff(state: CloseState, userId: string, taskId: string)
   if (!awaitingSecond(task)) return fail('No second sign-off is waiting on this account.');
   const who = secondSigner(state, task);
   if (who !== userId) return fail(`The second sign-off is ${nameOf(state, who)}'s.`);
-  let s = setTask(state, taskId, (t) => ({ ...t, secondSignoff: { userId, at: state.now }, history: [...t.history, { kind: 'second_signoff', userId, at: state.now }] }));
-  s = withAudit(s, userId, 'Account', label(task), 'Second-level sign-off', 'Approved (checker)', 'Approved');
+  const note = comment?.trim();
+  let s = setTask(state, taskId, (t) => ({ ...t, secondSignoff: { userId, at: state.now }, history: [...t.history, { kind: 'second_signoff', userId, at: state.now, ...(note ? { comment: note } : {}) }] }));
+  s = withAudit(s, userId, 'Account', label(task), 'Second-level sign-off', 'Approved (checker)', note ? `Approved: ${note}` : 'Approved');
   s = notify(s, [task.makerId, task.checkerId], 'Approved', `${task.account} signed off`, `${nameOf(s, userId)} gave the second-level sign-off.`, link(task));
   return ok(unblockDependents(s, period.id, task), 'Signed off.');
 }
@@ -294,7 +304,7 @@ export function sendBack(state: CloseState, userId: string, taskId: string, comm
     };
   });
   s = withAudit(s, userId, 'Account', label(task), 'Sent back', task.review, `Sent back: ${comment.trim()}`);
-  s = notify(s, [task.makerId], 'Sent back', `${task.account} sent back`, `${nameOf(s, userId)}: ${comment.trim()}`, link(task));
+  s = notify(s, second ? [task.makerId, task.checkerId] : [task.makerId], 'Sent back', `${task.account} sent back${second ? ' at second sign-off' : ''}`, `${nameOf(s, userId)}: ${comment.trim()}`, link(task));
   return ok(s, `Sent back to ${nameOf(s, task.makerId)}.`);
 }
 
@@ -312,10 +322,13 @@ export function reassign(state: CloseState, userId: string, taskId: string, role
   const checker = role === 'checker' ? toId : task.checkerId;
   if (maker === checker) return fail(`Segregation of duties: ${nameOf(state, toId)} cannot be maker and checker on the same account.`);
   const to = userById(state, toId);
-  if (!to || to.role === 'External' || to.role === 'ERP / IT') return fail('That person cannot prepare or approve close tasks.');
+  if (!to || !to.active || to.role === 'External' || to.role === 'ERP / IT') return fail('That person cannot prepare or approve close tasks.');
+  if (role === 'checker' && !isCheckerRole(to)) return fail(`${to.name} does not hold a checker role. Reviews move only to a senior accountant.`);
+  if (role === 'maker' && !isMakerRole(to)) return fail(`${to.name} cannot prepare checklist points.`);
   const old = role === 'maker' ? task.makerId : task.checkerId;
   let s = setTask(state, taskId, (t) => ({ ...t, makerId: maker, checkerId: checker, history: [...t.history, { kind: 'reassign', userId, at: state.now, comment: `${role} ${nameOf(state, old)} → ${nameOf(state, toId)}` }] }));
   s = withAudit(s, userId, 'Account', label(task), `${role === 'maker' ? 'Maker' : 'Checker'} reassigned`, nameOf(s, old), nameOf(s, toId));
+  if (role === 'checker') s = notify(s, [old], 'Task assigned', `${task.account} ${task.title} moved to ${nameOf(s, toId)}`, `${nameOf(s, userId)} moved this review from you to ${nameOf(s, toId)}.`, reviewLink(task));
   s = notify(s, [toId], 'Task assigned', `You are now ${role} on ${task.account} ${task.title}`, `${nameOf(s, userId)} reassigned it from ${nameOf(s, old)}. Due ${bdLabel(task.dueBd)}.`, role === 'maker' ? link(task) : reviewLink(task));
   return ok(s, `${nameOf(s, toId)} is now the ${role}.`);
 }
@@ -467,13 +480,34 @@ export function buildChecklist(state: CloseState, userId: string, periodId: stri
   }
   const company = state.companies.find((c) => c.code === 'US-01');
   // Layer 1: every monthly template task that applies (AT-04). There are no quarterly or annual tasks in the template (AT-05).
-  const applies = (t: TemplateTask) => t.active && (t.applicability === 'all' || (t.applicability === 'public' ? s.isPublic : t.area === 'Inventory' ? (company?.inventory ?? false) : true));
+  // Intercompany tasks (IC-01 to IC-06) are issued only when two or more companies are in the close (C-04).
+  const multi = consolidated(s, period);
+  const applies = (t: TemplateTask) => t.active && (t.team !== 'intercompany' || multi) && (t.applicability === 'all' || (t.applicability === 'public' ? s.isPublic : t.area === 'Inventory' ? (company?.inventory ?? false) : true));
   let sl = 0;
-  const tasks: CloseTask[] = s.template.filter(applies).map((t) => {
+  const chosen = s.template.filter(applies);
+  // GL-07 (A-12): one head per balance-sheet account that has no reconciliation task of its own.
+  const covered = new Set(chosen.filter((t) => t.id !== 'GL-07').map((t) => t.account));
+  const sweep = s.accounts.filter((a) => a.kind === 'BS' && !covered.has(a.code));
+  const expanded: TemplateTask[] = chosen.flatMap((t) =>
+    t.id !== 'GL-07' || sweep.length === 0
+      ? [t]
+      : sweep.map((a, i): TemplateTask => Object.assign({}, t, {
+          id: i === 0 ? t.id : `${t.id}-${a.code}`,
+          account: a.code,
+          team: a.team,
+          area: a.area,
+          title: `Reconcile ${a.name.charAt(0).toLowerCase()}${a.name.slice(1)}`,
+          description: `${a.code} ${a.name} has no reconciliation task of its own, so GL-07 reconciles it.`,
+          makerId: a.makerId === a.checkerId ? t.makerId : a.makerId,
+          checkerId: a.makerId === a.checkerId ? t.checkerId : a.checkerId,
+          points: [`Reconcile ${a.name} to its supporting schedule`, 'Explain reconciling items and clear any older than 60 days', 'Sign the reconciliation'],
+        })),
+  );
+  const tasks: CloseTask[] = expanded.map((t) => {
     return {
       id: `${periodId}-${t.id}`,
       periodId,
-      templateId: t.id,
+      templateId: t.id.startsWith('GL-07') ? 'GL-07' : t.id,
       source: 'Standard',
       account: t.account,
       team: t.team,
@@ -506,8 +540,7 @@ function suggestFromTb(state: CloseState, periodId: string, tb: TbLoad, issued =
   if (!period) return fail('Period not found.');
   s = setPeriod(s, periodId, (p) => ({ ...p, status: p.status === 'Setup' || p.status === 'TB pending' ? 'Checklist proposed' : p.status }));
   const run = (job: JobId, lbl: string, result: JobRun['result'], output: string, ms: number) => {
-    const n = nextId(s, 'R');
-    s = { ...n.state, runs: [{ id: n.id, job, label: lbl, startedAt: s.now, durationMs: ms, result, output }, ...n.state.runs] };
+    s = { ...s, runs: numberRuns([{ id: 'R-new', job, label: lbl, startedAt: s.now, durationMs: ms, result, output }, ...s.runs]) };
   };
   if (s.aiDown) {
     // R9: the AI did not answer; the standard template still goes out and the Controller is told.
@@ -539,15 +572,17 @@ export function release(state: CloseState, userId: string, periodId: string, kin
   if (period.releases.some((r) => r.kind === kind)) return fail('Already released.');
   if (kind === 'main') {
     const pending = period.suggestions.filter((x) => x.decision === 'Pending');
-    if (pending.length > 0) return fail(`${pending.length} suggested point(s) still wait for a manager's decision.`);
+    if (pending.length > 0) return fail(`${suggestionText(pending)} still wait for a manager's decision.`);
   }
   const tasks = liveTasks(period).filter((t) => (kind === 'pre' ? t.release === 'pre' : true));
-  const people = [...new Set(tasks.flatMap((t) => [t.makerId, t.checkerId]))];
+  // "Released to" counts the people with points to prepare (A-06); checkers are told too.
+  const people = [...new Set(tasks.map((t) => t.makerId))];
+  const told = [...new Set(tasks.flatMap((t) => [t.makerId, t.checkerId]))];
   const points = tasks.reduce((n, t) => n + t.points.length, 0);
   let s = setPeriod(state, periodId, (p) => ({ ...p, status: kind === 'main' ? 'In progress' : p.status, releases: [...p.releases, { kind, at: state.now, by: userId, points, people: people.length }] }));
   s = withAudit(s, userId, 'Checklist', periodLabel(period), kind === 'main' ? 'Checklist released' : 'Pre-close tasks released', '', `${points} points to ${people.length} people`);
   if (kind === 'main') s = stepInbox(s, periodId, 'Approved and released', `${points} checklist points released to ${people.length} people`);
-  for (const pid of people) {
+  for (const pid of told) {
     const mine = tasks.filter((t) => t.makerId === pid);
     const reviews = tasks.filter((t) => t.checkerId === pid);
     s = notify(s, [pid], 'Task assigned', `${periodLabel(period)} checklist released`, `${mine.length} account(s) to prepare (${mine.reduce((n, t) => n + t.points.length, 0)} points) and ${reviews.length} to review.`, paths.myTasks, `release:${periodId}:${kind}`);
@@ -571,8 +606,7 @@ function stepInbox(state: CloseState, periodId: string, stepLabel: InboxStep['la
 }
 
 function addRun(state: CloseState, job: JobId, labelText: string, result: JobRun['result'], output: string, ms: number): CloseState {
-  const n = nextId(state, 'R');
-  return { ...n.state, runs: [{ id: n.id, job, label: labelText, startedAt: state.now, durationMs: ms, result, output }, ...n.state.runs] };
+  return { ...state, runs: numberRuns([{ id: 'R-new', job, label: labelText, startedAt: state.now, durationMs: ms, result, output }, ...state.runs]) };
 }
 
 /**
@@ -608,7 +642,7 @@ export function receiveFile(state: CloseState, userId: string, periodId: string,
     });
     let s = withAudit(r.state, userId, 'Data inbox', fileName, 'File received', '', held ? 'Held: unmapped accounts' : 'Processed');
     s = addRun(s, 'import', `Import ${fileName}`, held ? 'Held' : 'Succeeded', held ? `${unmapped.length} unmapped accounts: ${unmapped.map((l) => l.account).join(', ')}` : `${parsed.rows} rows processed`, 2_400);
-    if (held) s = notify(s, [controllerId(s), 'akumar'], 'Validation failed', `${fileName} needs attention`, `${unmapped.length} accounts are not mapped. Map them in Settings and the file processes automatically.`, paths.dataInbox);
+    if (held) s = notify(s, [controllerId(s), s.teams.find((x) => x.id === 'gl')?.ownerId ?? controllerId(s)], 'Validation failed', `${fileName} needs attention`, `${unmapped.length} accounts are not mapped. Map them in Settings and the file processes automatically.`, paths.dataInbox);
     return ok(s, held ? `Held: ${unmapped.length} accounts need mapping.` : 'Processed.');
   }
   const r = addInbox(state, { periodId, kind: 'Manual upload', title: fileName, source: `Upload by ${nameOf(state, userId)}`, receivedAt: state.now, size: sizeText, status: 'Processed', steps: [{ label: 'Received', at: state.now, detail: 'Filed as supporting document', state: 'done' }] });
@@ -618,7 +652,7 @@ export function receiveFile(state: CloseState, userId: string, periodId: string,
 function loadTb(state: CloseState, userId: string, periodId: string, parsed: ParsedFile, source: TbSource, fileName: string, sizeText: string): Result {
   const period = periodById(state, periodId);
   if (!period) return fail('Period not found.');
-  const checks = validateTb(parsed, period.monthEnd, state.accounts, state.companies);
+  const checks = validateTb(parsed, period.monthEnd, state.accounts, closeCompanies(state, period));
   const failed = checks.filter((c) => !c.passed);
   const onlyUnmapped = failed.length > 0 && failed.every((c) => c.id === 'mapped');
   const status: TbLoad['status'] = failed.length === 0 ? 'Validated' : onlyUnmapped ? 'Held' : 'Failed';
@@ -688,6 +722,8 @@ export function pullTb(state: CloseState, userId: string, periodId: string, refr
   const period = periodById(state, periodId);
   const erp = state.erp[periodId];
   if (!period || !erp) return fail('No ERP extract for this period.');
+  // A-02: a person pulls the TB only as the Controller; the scheduled jobs run as the system.
+  if (userId !== SYSTEM_ID && userById(state, userId)?.role !== 'Controller') return fail('Only the Controller pulls the trial balance. ERP / IT can run the scheduled job.');
   const lines = linesFrom(state.accounts, refresh ? erp.refresh : erp.v1);
   const parsed: ParsedFile = { kind: 'tb', period: period.monthEnd, columnsOk: true, missing: [], lines, rows: lines.length };
   const cleared = refresh ? { ...state, inbox: state.inbox.filter((i) => !(i.periodId === periodId && i.status === 'Scheduled')) } : state;
@@ -947,7 +983,9 @@ export function runJob(state: CloseState, userId: string, job: JobId): Result {
   if (!period) return fail('Period not found.');
   if (job === 'tb-pull' || job === 'tb-refresh') {
     if (job === 'tb-refresh' && period.tbLoads.length === 0) return fail('Pull TB v1 first.');
-    return pullTb(state, userId, period.id, job === 'tb-refresh');
+    const role = userById(state, userId)?.role;
+    if (role !== 'Controller' && role !== 'ERP / IT') return fail('Only the Controller or ERP / IT runs the trial balance jobs.');
+    return pullTb(state, role === 'Controller' ? userId : SYSTEM_ID, period.id, job === 'tb-refresh');
   }
   if (job === 'checks') {
     if (period.tasks.length === 0) return buildChecklist(state, userId, period.id);

@@ -92,13 +92,13 @@ export function RunsScreen() {
                   {runs.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell secondary>{r.id}</TableCell>
-                      <TableCell>{r.label}</TableCell>
+                      <TableCell sx={{ whiteSpace: 'normal' }}>{r.label}</TableCell>
                       <TableCell secondary>{stamp(r.startedAt)}</TableCell>
                       <TableCell secondary>{durationText(r.durationMs)}</TableCell>
                       <TableCell>
                         <Tag size="sm" variant={RUN_TAG[r.result]} label={r.result} />
                       </TableCell>
-                      <TableCell secondary>{r.output}</TableCell>
+                      <TableCell secondary sx={{ whiteSpace: 'normal' }}>{r.output}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

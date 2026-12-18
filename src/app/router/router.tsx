@@ -13,6 +13,7 @@ export const router = createBrowserRouter([
     children: [
       { path: paths.dashboard, lazy: async () => ({ Component: (await import('@/pages/dashboard/DashboardPage')).DashboardPage }) },
       { path: paths.myTasks, lazy: async () => ({ Component: (await import('@/pages/my-tasks/MyTasksPage')).MyTasksPage }) },
+      { path: paths.toReview, lazy: async () => ({ Component: (await import('@/pages/to-review/ToReviewPage')).ToReviewPage }) },
       { path: paths.checklist, lazy: async () => ({ Component: (await import('@/pages/checklist/ChecklistPage')).ChecklistPage }) },
       { path: paths.suggestions, lazy: async () => ({ Component: (await import('@/pages/suggestions/SuggestionsPage')).SuggestionsPage }) },
       { path: paths.dataInbox, lazy: async () => ({ Component: (await import('@/pages/data-inbox/DataInboxPage')).DataInboxPage }) },

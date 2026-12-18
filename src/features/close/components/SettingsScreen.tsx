@@ -1,53 +1,147 @@
-import { Button, Card, CardContent, CardHeader, Grid, Stack, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, Tag, Typography, useSnackbar } from '@neofloai/atoms';
-import { DownloadSimpleIcon } from '@neofloai/atoms/icons';
+import { Alert, Button, Card, CardContent, CardHeader, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Select, Stack, Switch, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, Tag, TextField, Typography, useSnackbar } from '@neofloai/atoms';
+import { DownloadSimpleIcon, PlusIcon } from '@neofloai/atoms/icons';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 
+import { paths } from '@/shared/config/paths';
 import { downloadText } from '@/shared/lib/download';
 
 import { decideChange, setEmailPreference, toggleInAppExtra } from '../model/actions';
-import { bdLabel, monthDay, stamp } from '../model/calendar';
-import { nameOf } from '../model/close';
+import { settingsTabs } from '../model/access';
+import type { SettingsTab } from '../model/access';
+import { monthDay, stamp } from '../model/calendar';
+import { closeCompanies, nameOf, scopeLabel } from '../model/close';
 import { toCsv } from '../model/exports';
 import { MANDATORY_EMAIL } from '../model/records';
 import type { NoticeEvent } from '../model/types';
 import { useClose } from '../state/useClose';
+import { addCompany } from '../model/users';
+import type { CompanyInput } from '../model/users';
 import { PageIntro } from './PageIntro';
 import { ReasonDialog } from './ReasonDialog';
+import { SettingsPeople } from './SettingsPeople';
 import { SettingsTemplate } from './SettingsTemplate';
 
-const TABS = ['organisation', 'rules', 'data', 'history', 'notifications'] as const;
-type TabId = (typeof TABS)[number];
 const EMAIL_EVENTS: NoticeEvent[] = ['Task assigned', 'Due today', 'Overdue', 'Escalation', 'Submitted for review', 'Sent back', 'Not applicable', 'Change approval', 'Validation failed', 'Close locked', 'Reopened'];
 const EXTRAS = ['All chat on my teams', 'Every status change on my accounts', 'Suggestions for my team'] as const;
 
-function Organisation() {
-  const { state } = useClose();
+function CompanyDialog({ onClose }: { onClose: () => void }) {
+  const { state, period, run } = useClose();
+  const { success } = useSnackbar();
+  const next = nextMonth(period.monthEnd.slice(0, 7));
+  const [f, setF] = useState<CompanyInput>({ code: '', name: '', country: '', currency: '', parent: 'US-01', inClose: true, materiality: undefined, holidayCalendar: 'United States', firstClose: next });
+  const [err, setErr] = useState('');
+  const set = (patch: Partial<CompanyInput>) => setF((x) => Object.assign({}, x, patch));
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Add company</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          {err && <Alert severity="error">{err}</Alert>}
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: 4 }}>
+              <TextField label="Code" placeholder="UK-02" value={f.code} onChange={(e) => set({ code: e.target.value })} fullWidth />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 8 }}>
+              <TextField label="Legal name" value={f.name} onChange={(e) => set({ name: e.target.value })} fullWidth />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField label="Country" value={f.country} onChange={(e) => set({ country: e.target.value })} fullWidth />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField label="Currency" placeholder="GBP" value={f.currency} onChange={(e) => set({ currency: e.target.value })} fullWidth />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <Select label="Parent company" value={f.parent ?? ''} onChange={(e) => set({ parent: String(e.target.value) })} fullWidth>
+                <MenuItem value="">None</MenuItem>
+                {state.companies.map((c) => (
+                  <MenuItem key={c.code} value={c.code}>{`${c.code} ${c.name}`}</MenuItem>
+                ))}
+              </Select>
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField label="Materiality (optional)" value={f.materiality === undefined ? '' : String(f.materiality)} onChange={(e) => set({ materiality: e.target.value ? Number(e.target.value.replace(/[^0-9]/g, '')) : undefined })} fullWidth />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField label="Holiday calendar" value={f.holidayCalendar} onChange={(e) => set({ holidayCalendar: e.target.value })} fullWidth />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField label="First close month" type="month" value={f.firstClose} onChange={(e) => set({ firstClose: e.target.value })} fullWidth />
+            </Grid>
+          </Grid>
+          <Switch label="In the close" checked={f.inClose} onChange={(e) => set({ inClose: e.target.checked })} />
+          <Typography variant="body2" color="text.secondary">
+            Saving is your Controller approval. The company joins from the first close month, never mid-close. With two or more companies in the close, intercompany tasks and rules switch on and the top bar shows Consolidated · N entities.
+          </Typography>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button variant="secondary" appearance="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          onClick={() => {
+            const r = run((s, u) => addCompany(s, u, f));
+            if (!r.ok) {
+              setErr(r.error);
+              return;
+            }
+            success(r.info ?? 'Company added.');
+            onClose();
+          }}
+        >
+          Approve and add
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function nextMonth(ym: string): string {
+  const y = Number(ym.slice(0, 4));
+  const m = Number(ym.slice(5, 7));
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+}
+
+function Organization() {
+  const { state, period, user } = useClose();
+  const [adding, setAdding] = useState(false);
   return (
     <Stack spacing={3}>
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, lg: 6 }}>
           <Card sx={{ height: '100%' }}>
-            <CardHeader title="Companies in the close" subheader={state.scope} />
+            <CardHeader
+              title="Companies"
+              subheader={`${scopeLabel(state, period)} · ${closeCompanies(state, period).length} in this close`}
+              action={
+                user.role === 'Controller' && (
+                  <Button size="sm" startIcon={<PlusIcon />} onClick={() => setAdding(true)}>
+                    Add company
+                  </Button>
+                )
+              }
+            />
             <TableContainer>
               <Table size="sm">
                 <TableHead>
                   <TableRow>
                     <TableCell>Code</TableCell>
-                    <TableCell>Name</TableCell>
-                    <TableCell>Country</TableCell>
+                    <TableCell>Legal name</TableCell>
                     <TableCell>Currency</TableCell>
-                    <TableCell>Materiality</TableCell>
+                    <TableCell>In close</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {state.companies.map((c) => (
                     <TableRow key={c.code}>
                       <TableCell>{c.code}</TableCell>
-                      <TableCell>{c.name}</TableCell>
-                      <TableCell secondary>{c.country}</TableCell>
+                      <TableCell>
+                        <Typography variant="body2">{c.name}</Typography>
+                        <Typography variant="caption" color="text.secondary">{`${c.country}${c.parent ? ` · parent ${c.parent}` : ''}${c.materiality ? ` · materiality $${c.materiality.toLocaleString('en-US')}` : ''}`}</Typography>
+                      </TableCell>
                       <TableCell secondary>{c.currency}</TableCell>
-                      <TableCell secondary>{c.materiality ? `$${c.materiality.toLocaleString('en-US')}` : '—'}</TableCell>
+                      <TableCell secondary>{c.inClose ? `Yes, from ${c.firstClose}` : 'No'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -63,110 +157,52 @@ function Organisation() {
                 {state.holidays.map((h) => (
                   <Stack key={h.date} direction="row" sx={{ justifyContent: 'space-between' }}>
                     <Typography variant="body2">{h.name}</Typography>
-                    <Typography variant="body2" color="text.secondary">{`${monthDay(h.date)} · ${h.companies.join(', ')}`}</Typography>
+                    <Typography variant="body2" color="text.secondary">{monthDay(h.date)}</Typography>
                   </Stack>
                 ))}
                 <Typography variant="body2" color="text.secondary" sx={{ pt: 1 }}>
-                  Pre-close BD-3 to BD0 · TB pull BD+1 · refresh BD+4 at 4 PM · target lock BD+5.
+                  Pre-close BD-3 to BD0 · TB pull BD+1 · refresh BD+4 at 4 PM · target lock BD+5. Approvals follow fixed role rules: the Controller releases, gives second sign-off and approves Not applicable on key controls; the CFO gives final approval; when an approver is away, their backup acts.
                 </Typography>
               </Stack>
             </CardContent>
           </Card>
         </Grid>
       </Grid>
-      <Card>
-        <CardHeader title="Users and roles" subheader={`${state.users.length} people · SSO with MFA in production; the profile switcher stands in for it here`} />
-        <TableContainer>
-          <Table size="sm">
-            <TableHead>
-              <TableRow>
-                <TableCell>Name</TableCell>
-                <TableCell>Title</TableCell>
-                <TableCell>Role</TableCell>
-                <TableCell>Teams</TableCell>
-                <TableCell>Checklist role</TableCell>
-                <TableCell>Backup</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {state.users.map((u) => (
-                <TableRow key={u.id}>
-                  <TableCell>{u.name}</TableCell>
-                  <TableCell secondary>{u.title}</TableCell>
-                  <TableCell>
-                    <Tag size="sm" variant={u.role === 'External' ? 'warning' : u.role === 'Controller' || u.role === 'CFO' ? 'primary' : 'secondary'} label={u.role} />
-                  </TableCell>
-                  <TableCell secondary>{u.teams.map((t) => state.teams.find((x) => x.id === t)?.name ?? t).join(', ') || '—'}</TableCell>
-                  <TableCell secondary>{u.checklistRole}</TableCell>
-                  <TableCell secondary>{u.backupId ? nameOf(state, u.backupId) : '—'}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Card>
-      <Grid container spacing={3}>
-        <Grid size={{ xs: 12, lg: 6 }}>
-          <Card sx={{ height: '100%' }}>
-            <CardHeader title="Upload responsibility" />
-            <TableContainer>
-              <Table size="sm">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Data</TableCell>
-                    <TableCell>Responsible</TableCell>
-                    <TableCell>Due</TableCell>
-                    <TableCell>Backup</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {state.uploads.map((u) => (
-                    <TableRow key={u.id}>
-                      <TableCell>{u.data}</TableCell>
-                      <TableCell secondary>{nameOf(state, u.responsibleId)}</TableCell>
-                      <TableCell secondary>{bdLabel(u.dueBd)}</TableCell>
-                      <TableCell secondary>{nameOf(state, u.backupId)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </Card>
-        </Grid>
-        <Grid size={{ xs: 12, lg: 6 }}>
-          <Card sx={{ height: '100%' }}>
-            <CardHeader title="Approval matrix" />
-            <TableContainer>
-              <Table size="sm">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>What</TableCell>
-                    <TableCell>Approver</TableCell>
-                    <TableCell>Backup</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {state.approvals.map((a) => (
-                    <TableRow key={a.id}>
-                      <TableCell>{a.item}</TableCell>
-                      <TableCell secondary>{nameOf(state, a.approverId)}</TableCell>
-                      <TableCell secondary>{nameOf(state, a.backupId)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </Card>
-        </Grid>
-      </Grid>
+      <SettingsPeople />
+      {adding && <CompanyDialog onClose={() => setAdding(false)} />}
     </Stack>
   );
 }
 
 function DataSystem() {
-  const { state } = useClose();
+  const { state, user, reset } = useClose();
+  const { success } = useSnackbar();
+  const navigate = useNavigate();
   return (
     <Grid container spacing={3}>
+      {user.role === 'Controller' && (
+        <Grid size={12}>
+          <Alert
+            severity="info"
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                appearance="outline"
+                onClick={() => {
+                  reset();
+                  success('Demo data reset to BD+3, Thursday December 3, 8:30 AM.');
+                  void navigate(paths.dashboard);
+                }}
+              >
+                Reset demo data
+              </Button>
+            }
+          >
+            Demo data is saved in this browser, so a refresh keeps your work and the chosen profile. Reset demo data starts the demo fresh.
+          </Alert>
+        </Grid>
+      )}
       <Grid size={{ xs: 12, lg: 6 }}>
         <Card sx={{ height: '100%' }}>
           <CardHeader title="Connections" subheader="Read-only: the close never posts to the ERP." />
@@ -212,7 +248,7 @@ function DataSystem() {
             <Stack component="ul" spacing={0.75} sx={{ pl: 2.5, m: 0 }}>
               {[
                 'Sign-in with company SSO and MFA; sessions end after 30 minutes idle.',
-                'Role-based access: each person sees their own teams; externals see only files shared with them, for 7 days, after an MFA code.',
+                'Role-based access on the menu, every page and every task link: each person sees their own work and teams; externals see only files shared with them, until their end date, after an MFA code.',
                 'Maker and checker must differ on every account (checked on every assignment).',
                 'Audit trail is append-only and hash-chained; records and evidence kept for 7 years.',
                 'Evidence files are fingerprinted (SHA-256) on upload.',
@@ -275,8 +311,8 @@ function History() {
                     {c.object}
                   </Typography>
                 </TableCell>
-                <TableCell secondary>{`${c.oldValue} → ${c.newValue}`}</TableCell>
-                <TableCell secondary>{c.scope}</TableCell>
+                <TableCell secondary sx={{ whiteSpace: 'normal' }}>{`${c.oldValue} → ${c.newValue}`}</TableCell>
+                <TableCell secondary sx={{ whiteSpace: 'normal' }}>{c.scope}</TableCell>
                 <TableCell secondary>{nameOf(state, c.requestedBy)}</TableCell>
                 <TableCell secondary>{nameOf(state, c.approverId)}</TableCell>
                 <TableCell>
@@ -353,24 +389,26 @@ function Notifications() {
   );
 }
 
-/** Settings in five tabs; every change to the close's rules goes through approval. */
+/** Settings: the tabs a person's role may see (A-02); only the Controller and ERP / IT change anything. */
 export function SettingsScreen() {
-  const { state, user } = useClose();
+  const { state, period, user } = useClose();
   const [params, setParams] = useSearchParams();
+  const { tabs } = settingsTabs(user);
   const raw = params.get('tab');
-  const tab: TabId = TABS.find((t) => t === raw) ?? 'organisation';
+  const tab: SettingsTab = tabs.find((t) => t === raw) ?? tabs[0] ?? 'notifications';
   const pending = state.changes.filter((c) => c.status === 'Pending' && c.approverId === user.id).length;
+  const LABEL: Record<SettingsTab, string> = { organization: 'Organization', rules: 'Accounting rules', data: 'Data & system', history: pending ? `Changes & approvals (${pending})` : 'Changes & approvals', notifications: 'My notifications' };
   return (
     <Stack spacing={3} sx={{ p: { xs: 2, md: 4 } }}>
-      <PageIntro title="Settings" subtitle={`${state.companyName} · ${state.scope}`} />
-      <Tabs value={tab} onChange={(_, v: unknown) => setParams(typeof v === 'string' ? { tab: v } : {})} aria-label="Settings sections">
-        <Tab value="organisation" label="Organisation" />
-        <Tab value="rules" label="Accounting rules" />
-        <Tab value="data" label="Data & system" />
-        <Tab value="history" label={pending ? `Changes & approvals (${pending})` : 'Changes & approvals'} />
-        <Tab value="notifications" label="My notifications" />
-      </Tabs>
-      {tab === 'organisation' && <Organisation />}
+      <PageIntro title="Settings" subtitle={tabs.length === 1 ? 'Your notification preferences' : `${state.companyName} · ${scopeLabel(state, period)}`} />
+      {tabs.length > 1 && (
+        <Tabs value={tab} onChange={(_, v: unknown) => setParams(typeof v === 'string' ? { tab: v } : {})} aria-label="Settings sections">
+          {tabs.map((t) => (
+            <Tab key={t} value={t} label={LABEL[t]} />
+          ))}
+        </Tabs>
+      )}
+      {tab === 'organization' && <Organization />}
       {tab === 'rules' && <SettingsTemplate />}
       {tab === 'data' && <DataSystem />}
       {tab === 'history' && <History />}

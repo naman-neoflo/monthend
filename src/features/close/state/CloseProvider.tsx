@@ -1,21 +1,31 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { currentPeriod, userById } from '../model/close';
 import type { CloseState, Result } from '../model/types';
 import { CloseContext } from './CloseContext';
+import { clearSaved, loadSaved, saveDemo } from './persist';
 import { buildSeed } from './seed';
 
 const DEFAULT_USER = 'mchen';
 
+function initial(): { state: CloseState; userId: string } {
+  return loadSaved() ?? { state: buildSeed(), userId: DEFAULT_USER };
+}
+
 /**
  * Holds the whole close in React state, seeded by replaying the November
  * close up to BD+3 morning. Every change goes through a pure model
- * function; a reload starts the demo again.
+ * function and is saved in the browser, so a refresh keeps the work and
+ * the chosen profile; Reset demo data puts the seed back.
  */
 export function CloseProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<CloseState>(buildSeed);
-  const [userId, setUserId] = useState(DEFAULT_USER);
+  const [start] = useState(initial);
+  const [state, setState] = useState<CloseState>(start.state);
+  const [userId, setUserId] = useState(start.userId);
+  useEffect(() => {
+    saveDemo(state, userId);
+  }, [state, userId]);
   const ref = useRef(state);
   const userRef = useRef(userId);
 
@@ -40,6 +50,7 @@ export function CloseProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const reset = useCallback(() => {
+    clearSaved();
     const s = buildSeed();
     ref.current = s;
     setState(s);

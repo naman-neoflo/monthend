@@ -1,5 +1,5 @@
 import { stamp } from './calendar';
-import type { AuditEntry, CloseState, Email, Notice, NoticeEvent } from './types';
+import type { AuditEntry, CloseState, Email, JobRun, Notice, NoticeEvent } from './types';
 
 /** FNV-1a over a string, run twice with different seeds for a 64-bit hex digest. */
 export function digest(text: string): string {
@@ -21,6 +21,14 @@ function entryText(e: Omit<AuditEntry, 'hash'>, prev: string): string {
 export function nextId(state: CloseState, prefix: string): { id: string; state: CloseState } {
   const seq = state.seq + 1;
   return { id: `${prefix}-${seq}`, state: { ...state, seq } };
+}
+
+/** Runs numbered in the order they start (A-09), R-1001 first, and listed newest first. */
+export function numberRuns(runs: readonly JobRun[]): JobRun[] {
+  return runs
+    .toSorted((a, b) => a.startedAt.localeCompare(b.startedAt))
+    .map((r, i) => Object.assign({}, r, { id: `R-${1001 + i}` }))
+    .toReversed();
 }
 
 /**

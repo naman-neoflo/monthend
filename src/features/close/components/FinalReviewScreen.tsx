@@ -12,6 +12,7 @@ import { confirmErpLock, demoFinish, lockPeriod, reopen, resolveFinding, sendRem
 import { stamp } from '../model/calendar';
 import { gatesPass, kpis, lockGates, nameOf, periodLabel, periodTotals } from '../model/close';
 import { evidencePack } from '../model/exports';
+import { taskLink } from '../model/access';
 import { useClose } from '../state/useClose';
 import { ProgressRing } from './ProgressRing';
 import { ReasonDialog } from './ReasonDialog';
@@ -112,7 +113,7 @@ export function FinalReviewScreen() {
                                 {`${b.text}${b.ownerId ? ` · waits on ${nameOf(state, b.ownerId)}` : ''}`}
                               </Typography>
                               {b.taskId && (
-                                <Button size="sm" variant="secondary" appearance="text" onClick={() => void navigate(`${paths.myTasks}?task=${b.taskId}`)}>
+                                <Button size="sm" variant="secondary" appearance="text" onClick={() => void navigate(taskLink(b.taskId ?? ''))}>
                                   Open
                                 </Button>
                               )}

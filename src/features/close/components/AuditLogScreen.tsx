@@ -1,4 +1,4 @@
-import { Alert, Button, Card, MenuItem, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography, useSnackbar } from '@neofloai/atoms';
+import { Alert, Button, Card, MenuItem, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Typography, useSnackbar } from '@neofloai/atoms';
 import { DownloadSimpleIcon, MagnifyingGlassIcon, PrinterIcon, ShieldCheckIcon } from '@neofloai/atoms/icons';
 import { useState } from 'react';
 
@@ -23,7 +23,10 @@ export function AuditLogScreen() {
   const [who, setWho] = useState('all');
   const [action, setAction] = useState('all');
   const [shown, setShown] = useState(100);
-  const entries = state.audit.toReversed();
+  const [oldestFirst, setOldestFirst] = useState(false);
+  // Newest first by default (A-09); the toggle flips it. Ties keep the order they were written in.
+  const byTime = state.audit.toSorted((a, b) => a.at.localeCompare(b.at) || a.seq - b.seq);
+  const entries = oldestFirst ? byTime : byTime.toReversed();
   const users = [...new Set(entries.map((e) => e.userId))].toSorted((a, b) => nameOf(state, a).localeCompare(nameOf(state, b)));
   const actions = [...new Set(entries.map((e) => e.action))].toSorted();
   const needle = q.trim().toLowerCase();
@@ -50,13 +53,17 @@ export function AuditLogScreen() {
             <Button variant="secondary" appearance="outline" startIcon={<PrinterIcon />} onClick={() => window.print()}>
               Print
             </Button>
-            <Button startIcon={<DownloadSimpleIcon />} onClick={() => downloadText(`Audit-trail-${state.now.slice(0, 10)}.csv`, toCsv(auditRows(state, filtered.toReversed())), 'text/csv')}>
+            <Button startIcon={<DownloadSimpleIcon />} onClick={() => downloadText(`Audit-trail-${state.now.slice(0, 10)}.csv`, toCsv(auditRows(state, oldestFirst ? filtered : filtered.toReversed())), 'text/csv')}>
               Export CSV
             </Button>
           </>
         }
       />
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
+        <ToggleButtonGroup appearance="segmented" exclusive value={oldestFirst ? 'old' : 'new'} onChange={(_, v: unknown) => (v === 'old' || v === 'new' ? setOldestFirst(v === 'old') : undefined)} aria-label="Order">
+          <ToggleButton value="new">Newest first</ToggleButton>
+          <ToggleButton value="old">Oldest first</ToggleButton>
+        </ToggleButtonGroup>
         <TextField placeholder="Search object, value or person" value={q} onChange={(e) => setQ(e.target.value)} startAdornment={<MagnifyingGlassIcon />} sx={{ minWidth: 280 }} />
         <Select label="User" value={who} onChange={(e) => setWho(String(e.target.value))} sx={{ minWidth: 200 }}>
           <MenuItem value="all">All users</MenuItem>
@@ -95,14 +102,14 @@ export function AuditLogScreen() {
                     {stamp(e.at)}
                   </TableCell>
                   <TableCell>{nameOf(state, e.userId)}</TableCell>
-                  <TableCell>{e.action}</TableCell>
-                  <TableCell>
+                  <TableCell sx={{ whiteSpace: 'normal' }}>{e.action}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'normal' }}>
                     <Typography variant="body2">{e.object}</Typography>
                     <Typography variant="caption" color="text.secondary">
                       {e.objectId}
                     </Typography>
                   </TableCell>
-                  <TableCell secondary>{[e.oldValue && `was ${e.oldValue}`, e.newValue].filter(Boolean).join(' → ')}</TableCell>
+                  <TableCell secondary sx={{ whiteSpace: 'normal' }}>{[e.oldValue && `was ${e.oldValue}`, e.newValue].filter(Boolean).join(' → ')}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

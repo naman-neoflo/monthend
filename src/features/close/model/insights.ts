@@ -10,6 +10,8 @@ import {
   firstName,
   forecast,
   isApproved,
+  moveCandidates,
+  suggestionText,
   liveTasks,
   managedTeams,
   naQueue,
@@ -70,10 +72,16 @@ export function needsYou(state: CloseState, period: Period, userId: string): Nee
       title: s?.rule === 'intercompany' ? `Intercompany US-01 and UK-02 differ by $${Math.abs(s.amount).toLocaleString('en-US')}` : `${t.account} ${t.title}`,
       tag: { label: 'Due today', variant: 'warning' },
       text: `Due today. ${firstName(state, t.makerId)}: “${msg}”`,
-      actions: [
-        { kind: 'message', label: `Message ${firstName(state, t.makerId)}`, taskId: t.id },
-        { kind: 'open', label: 'Open task', taskId: t.id },
-      ],
+      actions:
+        t.makerId === userId
+          ? [
+              { kind: 'open', label: 'Open checklist', taskId: t.id },
+              { kind: 'message', label: `Message ${firstName(state, t.checkerId)}`, taskId: t.id },
+            ]
+          : [
+              { kind: 'message', label: `Message ${firstName(state, t.makerId)}`, taskId: t.id },
+              { kind: 'open', label: 'Open task', taskId: t.id },
+            ],
     });
   }
 
@@ -83,8 +91,8 @@ export function needsYou(state: CloseState, period: Period, userId: string): Nee
       const checker = state.teams.find((t) => t.id === row.team.id)?.managerId ?? '';
       const waiting = tasks.filter((t) => t.checkerId === checker && t.review === 'Submitted for review');
       const movable = waiting.filter((t) => t.team === row.team.id).slice(0, 2);
-      const to = 'enovak';
-      if (movable.length === 0 || movable.some((t) => t.makerId === to)) continue;
+      const to = movable[0] ? (moveCandidates(state, period, movable[0])[0]?.id ?? '') : '';
+      if (movable.length === 0 || !to || movable.some((t) => t.makerId === to)) continue;
       cards.push({
         id: `behind-${row.team.id}`,
         title: `${row.team.name} is about one day behind`,
@@ -105,10 +113,14 @@ export function needsYou(state: CloseState, period: Period, userId: string): Nee
       title: `${t.title} ${daysLate(t, bd) === 1 ? 'is 1 day late' : `is ${daysLate(t, bd)} days late`}`.replace(/^(\w)/, (m) => m.toUpperCase()),
       tag: { label: esc === 'none' ? 'Overdue' : (esc === 'controller' && isController) || (esc === 'cfo' && u.role === 'CFO') ? 'Escalated to you' : `Escalated to ${esc === 'cfo' ? 'CFO' : 'Controller'}`, variant: 'error' },
       text: `${teamName(state, t.team)}: ${c.done} of ${c.total} points done, due ${bdLabel(t.dueBd)}.${msg ? ` ${firstName(state, t.makerId)}: “${msg}”` : ''}`,
-      actions: [
-        { kind: 'remind', label: 'Send reminder', taskIds: [t.id] },
-        { kind: 'open', label: 'Open task', taskId: t.id },
-      ],
+      // A maker is not reminded about their own work; they open it.
+      actions:
+        t.makerId === userId
+          ? [{ kind: 'open', label: 'Open checklist', taskId: t.id }]
+          : [
+              { kind: 'remind', label: 'Send reminder', taskIds: [t.id] },
+              { kind: 'open', label: 'Open task', taskId: t.id },
+            ],
     });
   }
 
@@ -144,7 +156,7 @@ export function needsYou(state: CloseState, period: Period, userId: string): Nee
     cards.push({ id: 'na', title: `${na.length} Not applicable ${na.length === 1 ? 'point waits' : 'points wait'} for your approval`, tag: { label: 'Approval', variant: 'information' }, text: na.map((x) => `${x.task.account}: ${x.point.naReason ?? ''}`).join('; '), actions: first ? [{ kind: 'open', label: 'Open task', taskId: first.task.id }] : [] });
   }
   const pendingSug = period.suggestions.filter((s) => s.decision === 'Pending' && (isController || teams.has(s.team)));
-  if (pendingSug.length > 0) cards.push({ id: 'sug', title: `${pendingSug.length} suggested ${pendingSug.length === 1 ? 'point waits' : 'points wait'} for a decision`, tag: { label: 'Decide', variant: 'warning' }, text: 'Nothing is assigned until a manager accepts it.', actions: [{ kind: 'go', label: 'Review suggestions', to: 'suggestions' }] });
+  if (pendingSug.length > 0) cards.push({ id: 'sug', title: `${suggestionText(pendingSug)} wait${pendingSug.length === 1 ? 's' : ''} for a decision`, tag: { label: 'Decide', variant: 'warning' }, text: 'Nothing is assigned until a manager accepts it.', actions: [{ kind: 'go', label: 'Review suggestions', to: 'suggestions' }] });
   if (isController) {
     const attention = state.inbox.filter((i) => i.periodId === period.id && i.status === 'Needs attention');
     for (const i of attention) cards.push({ id: `inbox-${i.id}`, title: `${i.title} needs attention`, tag: { label: 'Data inbox', variant: 'warning' }, text: `${i.attention ?? ''}. The file was held before processing.`, actions: [{ kind: 'go', label: i.fix?.label ?? 'Open inbox', to: 'inbox' }] });
@@ -200,7 +212,7 @@ export function answer(state: CloseState, period: Period, question: string): Ans
     return { text: `${t.done} of ${t.total} points are done (${Math.round((t.done / Math.max(1, t.total)) * 100)}%). Forecast close ${bdLabel(f.bd)}, ${f.likely}% likely. ${period.status === 'Locked' ? 'The period is locked.' : 'See Final review for the lock gates.'}`, rows: [] };
   }
   if (/suggest|ai|rule/.test(q)) {
-    return { text: `${period.suggestions.length} suggested points from the TB checks; ${period.suggestions.filter((s) => s.decision === 'Accepted' || s.decision === 'Edited').length} accepted.`, rows: period.suggestions.map((s) => `${s.account}: ${s.title} · ${s.decision}`) };
+    return { text: `${suggestionText(period.suggestions)} from the TB checks; ${period.suggestions.filter((s) => s.decision === 'Accepted' || s.decision === 'Edited').length} accepted.`, rows: period.suggestions.map((s) => `${s.account}: ${s.title} · ${s.decision}`) };
   }
   return { text: `I answer from the close data only and change nothing. Try: who is behind, variances above threshold, compare with last month, what waits for review, are we ready to lock. Right now ${t.done} of ${t.total} points are done and ${t.overdue} are overdue (escalations go to ${nameOf(state, controllerId(state))}).`, rows: [] };
 }

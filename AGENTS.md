@@ -95,6 +95,7 @@ Each layer imports only from the layers below it. oxlint fails the build on anyt
    A prototype has no server, so there is nothing to fetch or cache. And if the room has no wifi, the demo still has to run. *Checked by oxlint.*
 5. **UI state — filters, tabs, the selected row — lives in React state, or in the URL (`useSearchParams`) when it should be shareable. Never `localStorage` or `sessionStorage`, and no Redux, Zustand, Jotai or other store.**
    A prototype that remembers what the last person did cannot be reset before the next demo, and a value read back at the wrong moment looks like a bug in the design. *Checked by oxlint.*
+   **Exception agreed with the product owner (change request V-1, A-01):** the close demo saves its state and chosen profile in the browser, in `features/close/state/persist.ts` only, so a refresh keeps the work. "Reset demo data" in Settings and in the demo clock puts the seed back. No other file may use browser storage.
 
 ### UI and Atoms
 

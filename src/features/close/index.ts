@@ -11,6 +11,7 @@ export { SettingsScreen } from './components/SettingsScreen';
 export { SharedScreen } from './components/SharedScreen';
 export { StatementScreen } from './components/StatementScreen';
 export { SuggestionsScreen } from './components/SuggestionsScreen';
+export { ToReviewScreen } from './components/ToReviewScreen';
 export { TopBarStatus } from './components/TopBarStatus';
 export { UserCard } from './components/UserCard';
 export { CloseProvider } from './state/CloseProvider';

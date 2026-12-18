@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { decideSuggestion, release } from '../model/actions';
 import { bdLabel, stamp } from '../model/calendar';
-import { accountOf, mainReleased, managedTeams, nameOf, periodLabel, teamName } from '../model/close';
+import { accountOf, mainReleased, managedTeams, nameOf, periodLabel, suggestionText, teamName } from '../model/close';
 import type { Suggestion } from '../model/types';
 import { useClose } from '../state/useClose';
 import { money } from './display';
@@ -104,7 +104,7 @@ export function SuggestionsScreen() {
       {period.fallback && <Alert severity="warning" title="Suggestions unavailable this month">The AI service timed out, so the standard template was issued without suggestions. Rules can be re-run from Runs.</Alert>}
       <Grid container spacing={2}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label="Suggested" value={period.suggestions.length} hint={`${period.suggestions.reduce((n, s) => n + s.points.length, 0)} points`} />
+          <StatTile label="Suggested" value={period.suggestions.length} hint={suggestionText(period.suggestions)} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
           <StatTile label="Waiting for a decision" value={pending} tone={pending ? 'warning' : 'default'} />

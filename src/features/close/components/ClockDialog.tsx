@@ -12,7 +12,7 @@ import { useClose } from '../state/useClose';
  * daily summary, escalations and the BD+4 TB refresh.
  */
 export function ClockDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { state, period, run, reset } = useClose();
+  const { state, period, user, run, reset } = useClose();
   const { success, error } = useSnackbar();
   const [custom, setCustom] = useState('');
   const h = holidays(state);
@@ -66,17 +66,19 @@ export function ClockDialog({ open, onClose }: { open: boolean; onClose: () => v
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button
-          variant="secondary"
-          appearance="text"
-          onClick={() => {
-            reset();
-            success('Demo reset to BD+3, 8:30 AM.');
-            onClose();
-          }}
-        >
-          Reset demo
-        </Button>
+        {user.role === 'Controller' && (
+          <Button
+            variant="secondary"
+            appearance="text"
+            onClick={() => {
+              reset();
+              success('Demo data reset to BD+3, 8:30 AM.');
+              onClose();
+            }}
+          >
+            Reset demo data
+          </Button>
+        )}
         <Button variant="secondary" appearance="outline" onClick={onClose}>
           Close
         </Button>

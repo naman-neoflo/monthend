@@ -5,9 +5,10 @@ import { useState } from 'react';
 import type { MouseEvent } from 'react';
 import { useNavigate } from 'react-router';
 
-import { paths } from '@/shared/config/paths';
 import { modeColor } from '@/shared/lib/modeColor';
 
+import { homeFor } from '../model/access';
+import { dateOf } from '../model/calendar';
 import { useClose } from '../state/useClose';
 
 const GROUPS: { label: string; roles: string[] }[] = [
@@ -48,7 +49,7 @@ export function UserCard() {
         {GROUPS.flatMap((g) =>
           [<ListSubheader key={g.label}>{g.label}</ListSubheader>].concat(
           state.users
-            .filter((u) => g.roles.includes(u.role))
+            .filter((u) => g.roles.includes(u.role) && u.active && !u.pending && (!u.endDate || u.endDate >= dateOf(state.now)))
             .map((u) => (
               <MenuItem
                 key={u.id}
@@ -58,7 +59,7 @@ export function UserCard() {
                   if (u.id === user.id) return;
                   switchUser(u.id);
                   success(`Now acting as ${u.name}, ${u.title}.`);
-                  void navigate(u.role === 'External' ? paths.shared : paths.dashboard);
+                  void navigate(homeFor(u));
                 }}
               >
                 <ListItemIcon>

@@ -12,8 +12,8 @@ const NAV_GLYPH_PX = 16;
 
 interface AppRailProps {
   groups: readonly NavGroup[];
-  /** Open task count on My tasks. */
-  taskCount: number;
+  /** Badges: open heads on My tasks, reviews waiting on To review. */
+  counts: { tasks: number; reviews: number };
   /** "NOVEMBER 2026", over the groups. */
   periodText: string;
   dockProps?: DrawerProps;
@@ -28,7 +28,7 @@ interface AppRailProps {
  * The sidebar: the mark, the period, the grouped rows and the person card
  * at the foot. Rendered twice by the layout, docked and as the peek.
  */
-export function AppRail({ groups, taskCount, periodText, dockProps, resizeHandleProps, resizeTooltipProps, peekProps, onNavigate, footer }: AppRailProps) {
+export function AppRail({ groups, counts, periodText, dockProps, resizeHandleProps, resizeTooltipProps, peekProps, onNavigate, footer }: AppRailProps) {
   const { pathname } = useLocation();
   const contents = (
     <>
@@ -56,7 +56,7 @@ export function AppRail({ groups, taskCount, periodText, dockProps, resizeHandle
                     <Icon size={NAV_GLYPH_PX} />
                   </ListItemIcon>
                   <ListItemText primary={label} />
-                  {count && taskCount > 0 && <Badge badgeContent={taskCount} color="primary" sx={{ mr: 1.5 }} />}
+                  {count && counts[count] > 0 && <Badge badgeContent={counts[count]} color="primary" sx={{ mr: 1.5 }} />}
                 </ListItemButton>
               );
             })}

@@ -1,4 +1,4 @@
-import { bdDate, bdOf, dateOf, holidaySet } from './calendar';
+import { bdDate, bdOf, dateOf, dayShort, holidaySet, minutesBetween, timeOf } from './calendar';
 import { balancesOf, monthActivity } from './statements';
 import type { Balances } from './statements';
 import type { Account, ChecklistPoint, CloseState, CloseTask, Period, PointStatus, Team, TeamId, User } from './types';
@@ -43,6 +43,22 @@ export function dueDate(state: CloseState, period: Period, bd: number): string {
 }
 
 /** "November 2026". */
+/** Companies in this close: in close and first closing on or before this month. */
+export function closeCompanies(state: CloseState, period: Period): CloseState['companies'] {
+  return state.companies.filter((c) => c.inClose && c.firstClose <= period.monthEnd.slice(0, 7));
+}
+
+/** The top bar's company line: the company's name, or "Consolidated · N entities". */
+export function scopeLabel(state: CloseState, period: Period): string {
+  const cos = closeCompanies(state, period);
+  return cos.length > 1 ? `Consolidated · ${cos.length} entities` : (cos[0]?.name ?? state.companyName);
+}
+
+/** Intercompany work exists only when two or more companies are in the close. */
+export function consolidated(state: CloseState, period: Period): boolean {
+  return closeCompanies(state, period).length > 1;
+}
+
 export function periodLabel(period: Period): string {
   const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   return `${months[Number(period.monthEnd.slice(5, 7)) - 1] ?? ''} ${period.monthEnd.slice(0, 4)}`;
@@ -203,7 +219,14 @@ export interface TeamRow {
   dueSoFar: number;
   status: TeamStatus;
   reviewsWaiting: number;
+  /** Points due by today that are not done yet. */
+  dueNotDone: number;
+  /** Why the team shows its status, for the hover text (A-13). */
+  rule: string;
 }
+
+/** The status rule, said once for every screen that shows it (A-13). */
+export const TEAM_STATUS_RULE = 'Behind: any overdue point, or any point due by today not done. On track: everything due by today is done. Done: every point approved.';
 
 /**
  * Team status rule: Behind when overdue points exist or done is more than
@@ -211,14 +234,18 @@ export interface TeamRow {
  */
 export function teamRows(state: CloseState, period: Period): TeamRow[] {
   const bd = bdNow(state, period);
-  return state.teams.map((team) => {
+  // The intercompany team works only when two or more companies are in the close (C-04).
+  return state.teams.filter((team) => team.id !== 'intercompany' || consolidated(state, period)).map((team) => {
     const tasks = liveTasks(period).filter((t) => t.team === team.id);
     const c = countPoints(tasks.flatMap((t) => t.points));
     const overdue = tasks.reduce((s, t) => s + overduePoints(t, bd), 0);
-    const dueSoFar = tasks.filter((t) => t.dueBd <= bd).reduce((s, t) => s + t.points.length, 0);
+    const due = tasks.filter((t) => t.dueBd <= bd).flatMap((t) => t.points);
+    const dueSoFar = due.length;
+    const dueNotDone = due.filter((p) => !pointDone(p)).length;
     const allApproved = tasks.length > 0 && tasks.every(isApproved);
-    const status: TeamStatus = allApproved ? 'Done' : overdue > 0 || c.done < dueSoFar - 10 ? 'Behind' : 'On track';
-    return { team, done: c.done, total: c.total, overdue, dueSoFar, status, reviewsWaiting: tasks.filter((t) => t.review === 'Submitted for review').length };
+    const status: TeamStatus = allApproved ? 'Done' : overdue > 0 || dueNotDone > 0 ? 'Behind' : 'On track';
+    const rule = status === 'Done' ? `Done: all ${c.total} points approved.` : status === 'Behind' ? `Behind: ${overdue} overdue ${overdue === 1 ? 'point' : 'points'}, ${dueNotDone} of ${dueSoFar} points due by today not done.` : `On track: all ${dueSoFar} points due by today are done.`;
+    return { team, done: c.done, total: c.total, overdue, dueSoFar, dueNotDone, rule, status, reviewsWaiting: tasks.filter((t) => t.review === 'Submitted for review').length };
   });
 }
 
@@ -310,7 +337,27 @@ export interface Gate {
   label: string;
   passed: boolean;
   detail: string;
-  blockers: { taskId?: string; text: string; ownerId?: string }[];
+  blockers: { taskId?: string; text: string; ownerId?: string | undefined }[];
+}
+
+/** "15 suggestions (20 points)", worded the same on every screen (A-06). */
+export function suggestionText(list: readonly { points: readonly unknown[] }[]): string {
+  const pts = list.reduce((n, x) => n + x.points.length, 0);
+  return `${list.length} ${list.length === 1 ? 'suggestion' : 'suggestions'} (${pts} ${pts === 1 ? 'point' : 'points'})`;
+}
+
+/** Who a head waits on (A-05): the maker while it is open or sent back, the checker once submitted, the Controller or CFO at second sign-off; nobody once approved. */
+export function waitsOn(state: CloseState, t: CloseTask): string | undefined {
+  if (awaitingSecond(t)) return secondSigner(state, t);
+  if (t.review === 'Submitted for review') return t.checkerId;
+  if (t.review === 'Open' || t.review === 'Sent back' || t.review === 'Reopened') return t.makerId;
+  return undefined;
+}
+
+/** "Scheduled: Fri, Dec 4, 4:00 PM" for an automatic job (A-05). */
+export function scheduledText(state: CloseState, job: string): string | undefined {
+  const next = state.runs.filter((r) => r.job === job && r.result === 'Scheduled').toSorted((a, b) => a.startedAt.localeCompare(b.startedAt))[0];
+  return next ? `Scheduled: ${dayShort(dateOf(next.startedAt))}, ${timeOf(next.startedAt)}` : undefined;
 }
 
 /** Lock gates (step 6). The Lock button stays disabled until every gate passes and both sign-offs are in. */
@@ -326,11 +373,11 @@ export function lockGates(state: CloseState, period: Period): Gate[] {
   const findings = state.findings.filter((f) => !f.resolved);
   const totals = countPoints(tasks.flatMap((t) => t.points));
   return [
-    { id: 'points', label: 'Every point is Completed or approved Not applicable', passed: open.length === 0, detail: `${totals.done} of ${totals.total} points done`, blockers: open.map((t) => ({ taskId: t.id, text: `${t.account} ${t.title}: ${t.points.filter((p) => !pointDone(p)).length} open`, ownerId: t.makerId })) },
-    { id: 'approved', label: 'Every account approved by its checker (and second sign-off)', passed: unapproved.length === 0, detail: `${tasks.length - unapproved.length} of ${tasks.length} accounts approved`, blockers: unapproved.map((t) => ({ taskId: t.id, text: `${t.account} ${t.title}: ${awaitingSecond(t) ? 'second sign-off' : t.review}`, ownerId: awaitingSecond(t) ? secondSigner(state, t) : t.checkerId })) },
-    { id: 'suggestions', label: 'Every suggested point decided by a manager', passed: pendingSug.length === 0, detail: `${period.suggestions.length - pendingSug.length} of ${period.suggestions.length} decided`, blockers: pendingSug.map((s) => ({ text: `${s.account} ${s.title}`, ownerId: state.teams.find((t) => t.id === s.team)?.managerId ?? controllerId(state) })) },
+    { id: 'points', label: 'Every point is Completed or approved Not applicable', passed: open.length === 0, detail: `${totals.done} of ${totals.total} points done`, blockers: open.map((t) => ({ taskId: t.id, text: `${t.account} ${t.title}: ${t.points.filter((p) => !pointDone(p)).length} open`, ownerId: waitsOn(state, t) })) },
+    { id: 'approved', label: 'Every account approved by its checker (and second sign-off)', passed: unapproved.length === 0, detail: `${tasks.length - unapproved.length} of ${tasks.length} heads approved`, blockers: unapproved.map((t) => ({ taskId: t.id, text: `${t.account} ${t.title}: ${awaitingSecond(t) ? 'second sign-off' : t.review}`, ownerId: awaitingSecond(t) ? secondSigner(state, t) : t.checkerId })) },
+    { id: 'suggestions', label: 'Every suggested point decided by a manager', passed: pendingSug.length === 0, detail: `${period.suggestions.length - pendingSug.length} of ${suggestionText(period.suggestions)} decided`, blockers: pendingSug.map((s) => ({ text: `${s.account} ${s.title}`, ownerId: state.teams.find((t) => t.id === s.team)?.managerId ?? controllerId(state) })) },
     { id: 'inbox', label: 'No data inbox item needs attention', passed: inbox.length === 0, detail: inbox.length === 0 ? 'All files processed' : `${inbox.length} item(s) need attention`, blockers: inbox.map((i) => ({ text: `${i.title}: ${i.attention ?? i.status}`, ownerId: controllerId(state) })) },
-    { id: 'refresh', label: 'TB refresh on BD+4 run and new flags routed', passed: refresh, detail: refresh ? 'Refresh validated' : 'Runs automatically on BD+4', blockers: refresh ? [] : [{ text: 'TB refresh has not run', ownerId: 'rcole' }] },
+    { id: 'refresh', label: 'TB refresh on BD+4 run and new flags routed', passed: refresh, detail: refresh ? 'Refresh validated' : (scheduledText(state, 'tb-refresh') ?? 'Runs automatically on BD+4'), blockers: refresh ? [] : [{ text: `TB refresh has not run · automatic job, ${scheduledText(state, 'tb-refresh') ?? 'runs on BD+4'}` }] },
     { id: 'findings', label: 'Open findings resolved', passed: findings.length === 0, detail: `${state.findings.length - findings.length} of ${state.findings.length} resolved`, blockers: findings.map((f) => ({ text: f.text, ownerId: controllerId(state) })) },
   ];
 }
@@ -381,6 +428,24 @@ export function kpis(state: CloseState, period: Period): Kpis {
   };
 }
 
+/** Memo codes (9xxx) stand for close work with no balance behind it (A-12). */
+export function isCloseTask(t: CloseTask): boolean {
+  return t.account.startsWith('9');
+}
+
+/** "1990 Clearing account · Reconcile …", or "Close task · Flux analysis" when the head has no account (A-12). */
+export function headLabel(state: CloseState, t: CloseTask): string {
+  if (isCloseTask(t)) return `Close task · ${t.title}`;
+  const name = state.accounts.find((a) => a.code === t.account)?.name;
+  return `${t.account}${name ? ` ${name}` : ''} · ${t.title}`;
+}
+
+/** The team, or "Team · Area" when the area says something the team does not (A-11). */
+export function teamArea(state: CloseState, t: CloseTask): string {
+  const team = teamName(state, t.team);
+  return team.toLowerCase() === t.area.toLowerCase() || team.toLowerCase().startsWith(t.area.toLowerCase()) ? team : `${team} · ${t.area}`;
+}
+
 export function teamName(state: CloseState, id: TeamId): string {
   return state.teams.find((t) => t.id === id)?.name ?? id;
 }
@@ -409,12 +474,11 @@ function clockTime(at: string): string {
 export function stages(state: CloseState, period: Period): { list: Stage[]; active: number } {
   const tb = period.tbLoads.find((l) => l.status === 'Validated');
   const tbBd = tb ? bdOf(period.monthEnd, dateOf(tb.loadedAt), holidays(state)) : undefined;
-  const sugPoints = period.suggestions.reduce((n, s) => n + s.points.length, 0);
   const refresh = period.tbLoads.some((l) => l.source === 'ERP refresh' && l.status === 'Validated');
   const allDone = liveTasks(period).length > 0 && liveTasks(period).every(isApproved);
   const list: Stage[] = [
     { label: 'Trial balance', detail: tb ? `${tb.source === 'Manual upload' ? 'Uploaded' : 'Automatic'}, BD${tbBd !== undefined && tbBd >= 0 ? '+' : ''}${tbBd ?? ''} ${clockTime(tb.loadedAt)}` : 'Pulled from the ERP on BD+1', done: tb !== undefined },
-    { label: 'Checks', detail: period.fallback ? 'AI unavailable: standard template only' : period.suggestions.length ? `Automatic, ${sugPoints} points suggested` : 'Runs after validation', done: period.suggestions.length > 0 || period.fallback === true },
+    { label: 'Checks', detail: period.fallback ? 'AI unavailable: standard template only' : period.suggestions.length ? `Automatic, ${suggestionText(period.suggestions)}` : 'Runs after validation', done: period.suggestions.length > 0 || period.fallback === true },
     { label: 'Checklist', detail: mainReleased(period) ? 'Approved and released' : 'Managers approve, Controller releases', done: mainReleased(period) },
     { label: 'Teams at work', detail: 'Maker and checker', done: allDone },
     { label: 'Final review', detail: 'TB refresh, CFO approval', done: refresh && period.signoffs.some((s) => s.role === 'CFO') },
@@ -422,4 +486,38 @@ export function stages(state: CloseState, period: Period): { list: Stage[]; acti
   ];
   const active = list.findIndex((s) => !s.done);
   return { list, active: active === -1 ? list.length : active };
+}
+
+/** One head waiting on a reviewer, as To review lists it (C-07). */
+export interface ReviewItem {
+  task: CloseTask;
+  /** When it reached this reviewer: submitted, or approved by the checker for a second sign-off. */
+  since: string;
+  /** Whole days waiting. */
+  days: number;
+  evidence: number;
+  overdue: boolean;
+}
+
+function reviewItem(state: CloseState, period: Period, t: CloseTask, kind: 'submit' | 'approve'): ReviewItem {
+  const since = t.history.findLast((h) => h.kind === kind)?.at ?? state.now;
+  return { task: t, since, days: Math.max(0, Math.floor(minutesBetween(since, state.now) / 1440)), evidence: t.points.reduce((n, p) => n + p.evidence.length, 0), overdue: t.dueBd < bdNow(state, period) };
+}
+
+/** Heads waiting on this person: first-level reviews, and second sign-offs. Oldest first. */
+export function toReview(state: CloseState, period: Period, userId: string): { first: ReviewItem[]; second: ReviewItem[] } {
+  const live = liveTasks(period);
+  const first = live.filter((t) => t.checkerId === userId && t.review === 'Submitted for review').map((t) => reviewItem(state, period, t, 'submit'));
+  const second = live.filter((t) => awaitingSecond(t) && secondSigner(state, t) === userId).map((t) => reviewItem(state, period, t, 'approve'));
+  const oldest = (a: ReviewItem, b: ReviewItem) => a.since.localeCompare(b.since);
+  return { first: first.toSorted(oldest), second: second.toSorted(oldest) };
+}
+
+/** Who a review can move to (A-04): active checker-role people other than the maker and current checker; the checker's backup first, then the shortest queue. */
+export function moveCandidates(state: CloseState, period: Period, t: CloseTask): User[] {
+  const backup = userById(state, t.checkerId)?.backupId;
+  const queue = (id: string) => liveTasks(period).filter((x) => x.checkerId === id && x.review === 'Submitted for review').length;
+  return state.users
+    .filter((u) => u.active && !u.pending && u.role === 'Senior accountant' && u.id !== t.makerId && u.id !== t.checkerId)
+    .toSorted((a, b) => Number(b.id === backup) - Number(a.id === backup) || queue(a.id) - queue(b.id) || a.name.localeCompare(b.name));
 }

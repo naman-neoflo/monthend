@@ -104,7 +104,7 @@ export function validateTb(parsed: ParsedFile, monthEnd: string, accounts: reado
     { id: 'balanced', label: 'Debits equal credits', passed: diff === 0, detail: diff === 0 ? `${fmt(debit)} each side` : `Debits ${fmt(debit)}, credits ${fmt(credit)}: out by ${fmt(diff)}` },
     { id: 'period', label: 'Period matches the close', passed: parsed.period === monthEnd, detail: parsed.period === monthEnd ? `Period ${monthEnd}` : `File is for ${parsed.period ?? 'no period'}, close is ${monthEnd}` },
     { id: 'mapped', label: 'Every account mapped', passed: unmapped.length === 0, detail: unmapped.length === 0 ? 'All accounts mapped' : `${unmapped.length} unmapped: ${unmapped.map((l) => l.account).join(', ')}` },
-    { id: 'complete', label: 'Every entity in the close present', passed: missingCo.length === 0, detail: missingCo.length === 0 ? `${present.size} entities` : `Missing ${missingCo.map((c) => c.code).join(', ')}` },
+    { id: 'complete', label: 'Every company in the close present', passed: missingCo.length === 0, detail: `${inClose.length - missingCo.length} of ${inClose.length}${missingCo.length ? `: missing ${missingCo.map((c) => c.code).join(', ')}` : ''}` },
     { id: 'duplicates', label: 'No duplicate accounts', passed: dups.length === 0, detail: dups.length === 0 ? 'No duplicates' : `Duplicates: ${dups.join(', ')}` },
   ];
 }
@@ -113,5 +113,5 @@ export function validateTb(parsed: ParsedFile, monthEnd: string, accounts: reado
 export function linesFrom(accounts: readonly Account[], balances: Record<string, number>): TbLine[] {
   return accounts
     .filter((a) => a.kind !== 'Memo' && balances[a.code] !== undefined)
-    .map((a) => ({ company: a.company, account: a.code, name: a.name, currency: a.company === 'UK-02' ? 'GBP' : a.company === 'CA-01' ? 'CAD' : 'USD', balance: balances[a.code] ?? 0 }));
+    .map((a) => ({ company: a.company, account: a.code, name: a.name, currency: a.code === '1020' ? 'GBP' : 'USD', balance: balances[a.code] ?? 0 }));
 }
